@@ -20,6 +20,11 @@ function ensureCtx() {
 
 export function setMuted(value) {
   muted = !!value;
+  if (muted) {
+    stopBgmNodes();
+  } else if (bgmRequested) {
+    startBgm(bgmRequested);
+  }
 }
 
 export function isMuted() {
@@ -108,4 +113,326 @@ export function sfxWin() {
 /* 行动者提示：极轻的滴 */
 export function sfxTick() {
   tone({ freq: 1000, dur: 0.04, type: 'sine', gain: 0.045 });
+}
+
+/* ---------- 背景音乐（BGM）：Web Audio 实时合成，离线可用 ---------- */
+
+export const BGM_STYLE_IDS = ['quiet', 'groove', 'tense'];
+export const DEFAULT_BGM_STYLE = 'groove';
+export const BGM_STORAGE_KEY = 'poker-trainer-bgm';
+export const BGM_LABELS = { quiet: '安静', groove: '有节奏', tense: '紧张', off: '关' };
+export const BGM_OPTIONS = [
+  { id: 'quiet', label: '安静' },
+  { id: 'groove', label: '有节奏' },
+  { id: 'tense', label: '紧张' },
+  { id: 'off', label: '关' },
+];
+
+export const BGM_STYLES = {
+  /* 安静：低沉氛围铺底，几乎没节奏 */
+  quiet: {
+    id: 'quiet',
+    label: '安静',
+    volume: 0.06,
+    filterFreq: 850,
+    filterQ: 0.7,
+    loop: 2.0,
+    events: [
+      { t: 0, freq: 55, dur: 2.35, type: 'sine', gain: 0.5, shape: 'pad', attack: 0.5, release: 0.95 },
+      { t: 0, freq: 110, dur: 2.2, type: 'sine', gain: 0.42, shape: 'pad', attack: 0.7, release: 0.9 },
+      { t: 0.15, freq: 164.81, dur: 2.0, type: 'triangle', gain: 0.16, shape: 'pad', attack: 0.8, release: 0.9 },
+      { t: 0.9, freq: 329.63, dur: 1.15, type: 'sine', gain: 0.09, shape: 'pad', attack: 0.35, release: 0.55 },
+    ],
+    altEvents: [
+      { t: 0, freq: 55, dur: 2.35, type: 'sine', gain: 0.5, shape: 'pad', attack: 0.5, release: 0.95 },
+      { t: 0, freq: 110, dur: 2.2, type: 'sine', gain: 0.38, shape: 'pad', attack: 0.7, release: 0.9 },
+      { t: 0.1, freq: 130.81, dur: 2.1, type: 'triangle', gain: 0.17, shape: 'pad', attack: 0.8, release: 0.95 },
+      { t: 0.55, freq: 196, dur: 1.5, type: 'sine', gain: 0.1, shape: 'pad', attack: 0.45, release: 0.7 },
+      { t: 1.25, freq: 293.66, dur: 1.0, type: 'sine', gain: 0.07, shape: 'pad', attack: 0.35, release: 0.5 },
+    ],
+  },
+  /* 有节奏：低音律动 + 轻节拍 */
+  groove: {
+    id: 'groove',
+    label: '有节奏',
+    volume: 0.08,
+    filterFreq: 2400,
+    filterQ: 0.8,
+    loop: 2.0,
+    events: [
+      { t: 0, freq: 55, dur: 0.34, type: 'triangle', gain: 0.62 },
+      { t: 0.5, freq: 55, dur: 0.2, type: 'triangle', gain: 0.42 },
+      { t: 0.75, freq: 65.41, dur: 0.2, type: 'triangle', gain: 0.38 },
+      { t: 1.0, freq: 82.41, dur: 0.34, type: 'triangle', gain: 0.58 },
+      { t: 1.5, freq: 73.42, dur: 0.2, type: 'triangle', gain: 0.42 },
+      { t: 1.75, freq: 55, dur: 0.2, type: 'triangle', gain: 0.34 },
+      { t: 0, freq: 92, slideTo: 44, dur: 0.16, type: 'sine', gain: 0.72 },
+      { t: 1.0, freq: 92, slideTo: 44, dur: 0.16, type: 'sine', gain: 0.62 },
+      { t: 1.75, freq: 88, slideTo: 46, dur: 0.1, type: 'sine', gain: 0.35 },
+      { t: 0.25, freq: 2200, dur: 0.025, type: 'triangle', gain: 0.12 },
+      { t: 0.75, freq: 2200, dur: 0.025, type: 'triangle', gain: 0.1 },
+      { t: 1.25, freq: 2200, dur: 0.025, type: 'triangle', gain: 0.12 },
+      { t: 1.75, freq: 2400, dur: 0.025, type: 'triangle', gain: 0.09 },
+      { t: 0.25, freq: 164.81, dur: 0.55, type: 'sine', gain: 0.16, shape: 'pad', attack: 0.08, release: 0.25 },
+      { t: 1.25, freq: 130.81, dur: 0.6, type: 'sine', gain: 0.16, shape: 'pad', attack: 0.08, release: 0.28 },
+      { t: 1.75, freq: 196, dur: 0.4, type: 'sine', gain: 0.12, shape: 'pad', attack: 0.06, release: 0.2 },
+    ],
+    altEvents: [
+      { t: 0, freq: 87.31, dur: 0.34, type: 'triangle', gain: 0.6 },
+      { t: 0.5, freq: 87.31, dur: 0.2, type: 'triangle', gain: 0.4 },
+      { t: 0.75, freq: 98, dur: 0.2, type: 'triangle', gain: 0.38 },
+      { t: 1.0, freq: 82.41, dur: 0.34, type: 'triangle', gain: 0.55 },
+      { t: 1.5, freq: 65.41, dur: 0.2, type: 'triangle', gain: 0.4 },
+      { t: 1.75, freq: 73.42, dur: 0.2, type: 'triangle', gain: 0.34 },
+      { t: 0, freq: 92, slideTo: 44, dur: 0.16, type: 'sine', gain: 0.72 },
+      { t: 1.0, freq: 92, slideTo: 44, dur: 0.16, type: 'sine', gain: 0.62 },
+      { t: 1.75, freq: 88, slideTo: 46, dur: 0.1, type: 'sine', gain: 0.35 },
+      { t: 0.25, freq: 2200, dur: 0.025, type: 'triangle', gain: 0.12 },
+      { t: 0.75, freq: 2200, dur: 0.025, type: 'triangle', gain: 0.1 },
+      { t: 1.25, freq: 2200, dur: 0.025, type: 'triangle', gain: 0.12 },
+      { t: 1.75, freq: 2400, dur: 0.025, type: 'triangle', gain: 0.09 },
+      { t: 0.25, freq: 196, dur: 0.55, type: 'sine', gain: 0.16, shape: 'pad', attack: 0.08, release: 0.25 },
+      { t: 1.25, freq: 146.83, dur: 0.6, type: 'sine', gain: 0.16, shape: 'pad', attack: 0.08, release: 0.28 },
+      { t: 1.75, freq: 220, dur: 0.4, type: 'sine', gain: 0.12, shape: 'pad', attack: 0.06, release: 0.2 },
+    ],
+  },
+  /* 紧张：更快、更密，有紧迫感 */
+  tense: {
+    id: 'tense',
+    label: '紧张',
+    volume: 0.085,
+    filterFreq: 2200,
+    filterQ: 1.0,
+    loop: 1.2,
+    events: [
+      { t: 0, freq: 110, dur: 1.3, type: 'sine', gain: 0.35, shape: 'pad', attack: 0.14, release: 0.3 },
+      { t: 0, freq: 164.81, dur: 1.25, type: 'triangle', gain: 0.12, shape: 'pad', attack: 0.18, release: 0.3 },
+      { t: 0, freq: 55, dur: 0.13, type: 'sawtooth', gain: 0.55 },
+      { t: 0.3, freq: 55, dur: 0.11, type: 'sawtooth', gain: 0.36 },
+      { t: 0.6, freq: 55, dur: 0.13, type: 'sawtooth', gain: 0.55 },
+      { t: 0.9, freq: 49, dur: 0.11, type: 'sawtooth', gain: 0.42 },
+      { t: 0.15, freq: 164.81, dur: 0.1, type: 'triangle', gain: 0.22 },
+      { t: 0.45, freq: 174.61, dur: 0.1, type: 'triangle', gain: 0.22 },
+      { t: 0.75, freq: 164.81, dur: 0.1, type: 'triangle', gain: 0.22 },
+      { t: 1.05, freq: 233.08, dur: 0.12, type: 'triangle', gain: 0.2 },
+      { t: 0.15, freq: 1760, dur: 0.025, type: 'sine', gain: 0.1 },
+      { t: 0.45, freq: 1760, dur: 0.025, type: 'sine', gain: 0.08 },
+      { t: 0.75, freq: 1760, dur: 0.025, type: 'sine', gain: 0.1 },
+      { t: 1.05, freq: 1760, dur: 0.025, type: 'sine', gain: 0.08 },
+    ],
+    altEvents: [
+      { t: 0, freq: 110, dur: 1.3, type: 'sine', gain: 0.35, shape: 'pad', attack: 0.14, release: 0.3 },
+      { t: 0, freq: 116.54, dur: 1.25, type: 'sine', gain: 0.14, shape: 'pad', attack: 0.18, release: 0.3 },
+      { t: 0, freq: 55, dur: 0.13, type: 'sawtooth', gain: 0.55 },
+      { t: 0.3, freq: 55, dur: 0.11, type: 'sawtooth', gain: 0.36 },
+      { t: 0.6, freq: 65.41, dur: 0.13, type: 'sawtooth', gain: 0.52 },
+      { t: 0.9, freq: 82.41, dur: 0.11, type: 'sawtooth', gain: 0.4 },
+      { t: 0.15, freq: 164.81, dur: 0.1, type: 'triangle', gain: 0.22 },
+      { t: 0.45, freq: 174.61, dur: 0.1, type: 'triangle', gain: 0.22 },
+      { t: 0.75, freq: 207.65, dur: 0.1, type: 'triangle', gain: 0.22 },
+      { t: 1.05, freq: 233.08, dur: 0.12, type: 'triangle', gain: 0.2 },
+      { t: 0.15, freq: 1760, dur: 0.025, type: 'sine', gain: 0.1 },
+      { t: 0.45, freq: 1760, dur: 0.025, type: 'sine', gain: 0.08 },
+      { t: 0.75, freq: 1760, dur: 0.025, type: 'sine', gain: 0.1 },
+      { t: 1.05, freq: 1760, dur: 0.025, type: 'sine', gain: 0.08 },
+    ],
+  },
+};
+
+let bgmRequested = null;
+let bgmStyleId = null;
+let bgmRunning = false;
+let bgmTimer = null;
+let bgmGen = 0;
+let bgmNextTime = 0;
+let bgmVariation = 0;
+let bgmBus = null;
+let bgmFilter = null;
+const bgmNodes = new Set();
+
+export function normalizeBgmStyle(value) {
+  if (value === 'off') return 'off';
+  if (BGM_STYLE_IDS.includes(value)) return value;
+  return DEFAULT_BGM_STYLE;
+}
+
+function clearBgmScheduler() {
+  if (bgmTimer != null) {
+    clearTimeout(bgmTimer);
+    bgmTimer = null;
+  }
+  bgmGen += 1;
+}
+
+function stopBgmNodes() {
+  clearBgmScheduler();
+  bgmRunning = false;
+  bgmStyleId = null;
+  const now = ctx ? ctx.currentTime : 0;
+  for (const entry of bgmNodes) {
+    try {
+      entry.osc.onended = null;
+      entry.osc.stop(now);
+    } catch {
+      /* already stopped */
+    }
+    try {
+      entry.osc.disconnect();
+    } catch {
+      /* ignore */
+    }
+    try {
+      entry.gain.disconnect();
+    } catch {
+      /* ignore */
+    }
+  }
+  bgmNodes.clear();
+  if (bgmBus) {
+    try {
+      bgmBus.gain.cancelScheduledValues(now);
+      bgmBus.gain.setValueAtTime(0, now);
+      bgmBus.disconnect();
+    } catch {
+      /* ignore */
+    }
+    bgmBus = null;
+  }
+  if (bgmFilter) {
+    try {
+      bgmFilter.disconnect();
+    } catch {
+      /* ignore */
+    }
+    bgmFilter = null;
+  }
+}
+
+function scheduleBgmNote(c, ev, t0) {
+  const osc = c.createOscillator();
+  const g = c.createGain();
+  osc.type = ev.type || 'sine';
+  osc.frequency.setValueAtTime(ev.freq, t0);
+  if (ev.slideTo) osc.frequency.exponentialRampToValueAtTime(ev.slideTo, t0 + ev.dur);
+  const dur = Math.max(0.02, ev.dur ?? 0.12);
+  const peak = Math.max(0.0002, ev.gain ?? 0.4);
+  g.gain.setValueAtTime(0.0001, t0);
+  if (ev.shape === 'pad') {
+    const atk = Math.min(ev.attack ?? 0.08, dur * 0.5);
+    const rel = Math.min(ev.release ?? 0.2, dur - atk);
+    g.gain.linearRampToValueAtTime(peak, t0 + atk);
+    g.gain.setValueAtTime(peak, t0 + dur - rel);
+    g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+  } else {
+    const atk = Math.min(ev.attack ?? 0.012, dur * 0.4);
+    g.gain.exponentialRampToValueAtTime(peak, t0 + atk);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  }
+  osc.connect(g);
+  g.connect(bgmFilter);
+  const entry = { osc, gain: g };
+  bgmNodes.add(entry);
+  osc.onended = () => {
+    bgmNodes.delete(entry);
+    try {
+      osc.disconnect();
+    } catch {
+      /* ignore */
+    }
+    try {
+      g.disconnect();
+    } catch {
+      /* ignore */
+    }
+  };
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.03);
+}
+
+function scheduleBgmTick(gen) {
+  if (gen !== bgmGen || !bgmRunning) return;
+  const c = ctx;
+  const style = BGM_STYLES[bgmStyleId];
+  if (!c || !style || !bgmFilter) return;
+  const now = c.currentTime;
+  if (bgmNextTime < now + 0.02) bgmNextTime = now + 0.06;
+  const events = bgmVariation % 2 === 0 ? style.events : style.altEvents || style.events;
+  const startAt = bgmNextTime;
+  for (const ev of events) scheduleBgmNote(c, ev, startAt + ev.t);
+  bgmNextTime += style.loop;
+  bgmVariation += 1;
+  const waitMs = Math.max(30, (bgmNextTime - c.currentTime - 0.2) * 1000);
+  bgmTimer = setTimeout(() => {
+    bgmTimer = null;
+    scheduleBgmTick(gen);
+  }, waitMs);
+}
+
+function beginBgmLoop(id) {
+  const style = BGM_STYLES[id];
+  const c = ensureCtx();
+  if (!c || !style || muted) return;
+  stopBgmNodes();
+  const t0 = c.currentTime;
+  const filter = c.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = style.filterFreq;
+  filter.Q.value = style.filterQ ?? 0.7;
+  const bus = c.createGain();
+  bus.gain.setValueAtTime(0.0001, t0);
+  bus.gain.linearRampToValueAtTime(style.volume, t0 + 0.8);
+  filter.connect(bus);
+  bus.connect(master);
+  bgmFilter = filter;
+  bgmBus = bus;
+  bgmStyleId = id;
+  bgmRunning = true;
+  bgmVariation = 0;
+  bgmNextTime = t0 + 0.08;
+  const gen = bgmGen;
+  scheduleBgmTick(gen);
+}
+
+export function startBgm(style) {
+  const id = normalizeBgmStyle(style);
+  if (id === 'off') {
+    stopBgm();
+    return;
+  }
+  bgmRequested = id;
+  if (muted) return;
+  const c = ensureCtx();
+  if (!c) return;
+  if (bgmRunning && bgmStyleId === id) return;
+  beginBgmLoop(id);
+}
+
+export function stopBgm() {
+  bgmRequested = null;
+  stopBgmNodes();
+}
+
+export function setBgmStyle(style) {
+  const id = normalizeBgmStyle(style);
+  if (id === 'off') {
+    stopBgm();
+    return 'off';
+  }
+  startBgm(id);
+  return id;
+}
+
+export function getBgmStyle() {
+  return bgmRequested || 'off';
+}
+
+export function isBgmPlaying() {
+  return bgmRunning && !!bgmStyleId;
+}
+
+export function unlockAudio() {
+  const c = ensureCtx();
+  if (!c) return null;
+  if (bgmRequested && !muted && !bgmRunning) startBgm(bgmRequested);
+  return c;
 }

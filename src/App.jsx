@@ -21,12 +21,29 @@ import {
   sfxWin,
   sfxTick,
   setMuted,
+  startBgm,
+  stopBgm,
+  unlockAudio,
 } from './audio/sfx.js';
 
 const OPP_PACE_MIN = 800;
 const OPP_PACE_MAX = 1250;
 const paceMs = () => OPP_PACE_MIN + Math.floor(Math.random() * (OPP_PACE_MAX - OPP_PACE_MIN + 1));
 const MUTE_KEY = 'poker-trainer-muted';
+const BGM_KEY = 'poker-trainer-bgm';
+const BGM_DEFAULT = 'groove';
+const BGM_MENU = ['quiet', 'groove', 'tense', 'off'];
+const BGM_LABELS = { quiet: '安静', groove: '有节奏', tense: '紧张', off: '关' };
+
+function loadBgmStyle() {
+  try {
+    const saved = localStorage.getItem(BGM_KEY);
+    if (BGM_MENU.includes(saved)) return saved;
+  } catch {
+    /* ignore */
+  }
+  return BGM_DEFAULT;
+}
 
 async function loadReportForRound(roundIndex) {
   const hands = await getAllHands();
@@ -56,6 +73,8 @@ export default function App() {
       return false;
     }
   });
+  const [bgm, setBgm] = useState(loadBgmStyle);
+  const [musicOpen, setMusicOpen] = useState(false);
   const [round, setRound] = useState({ roundIndex: 1, count: 0, closed: false, ready: false });
   const [roundReport, setRoundReport] = useState(null);
   const [reportShownIndex, setReportShownIndex] = useState(null);
@@ -63,6 +82,7 @@ export default function App() {
   const pendingSaveRef = useRef(Promise.resolve());
   const autoSavedHandRef = useRef(null);
   const handRoundIndexRef = useRef(null);
+  const musicBoxRef = useRef(null);
 
   useEffect(() => {
     let alive = true;
@@ -88,6 +108,54 @@ export default function App() {
       /* ignore */
     }
   }, [muted]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BGM_KEY, bgm);
+    } catch {
+      /* ignore */
+    }
+  }, [bgm]);
+
+  /* 首次用户手势后解锁 AudioContext，保证 BGM 可以启动 */
+  useEffect(() => {
+    const unlock = () => unlockAudio();
+    window.addEventListener('pointerdown', unlock, { once: true, passive: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  const onTable = !!game;
+  /* BGM 只在牌桌界面播放；切换风格 / 离开牌桌 / 卸载时清理定时器和节点 */
+  useEffect(() => {
+    if (!onTable || bgm === 'off') {
+      stopBgm();
+      return undefined;
+    }
+    startBgm(bgm);
+    return () => stopBgm();
+  }, [onTable, bgm]);
+
+  useEffect(() => {
+    if (!musicOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (musicBoxRef.current && !musicBoxRef.current.contains(e.target)) {
+        setMusicOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMusicOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [musicOpen]);
 
   const toggleMute = () => setMutedState((m) => !m);
 
@@ -368,9 +436,43 @@ export default function App() {
           >
             {muted ? '🔇' : '🔊'}
           </button>
+          <div className="music-box" ref={musicBoxRef}>
+            <button
+              type="button"
+              className={`topbar-btn music-btn${musicOpen ? ' open' : ''}${bgm === 'off' ? ' is-off' : ''}`}
+              onClick={() => setMusicOpen((open) => !open)}
+              title={`背景音乐：${BGM_LABELS[bgm]}`}
+              aria-label={`背景音乐：${BGM_LABELS[bgm]}`}
+              aria-haspopup="menu"
+              aria-expanded={musicOpen}
+            >
+              🎵
+            </button>
+            {musicOpen && (
+              <div className="music-menu" role="menu" aria-label="背景音乐">
+                <div className="music-menu-title">背景音乐</div>
+                {BGM_MENU.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={bgm === id}
+                    className={`music-option${bgm === id ? ' active' : ''}`}
+                    onClick={() => {
+                      setBgm(id);
+                      setMusicOpen(false);
+                    }}
+                  >
+                    {BGM_LABELS[id]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <button
             className="topbar-btn"
             onClick={() => {
+              setMusicOpen(false);
               setGame(null);
               setModal('none');
               setScreen('setup');

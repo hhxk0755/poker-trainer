@@ -1617,3 +1617,68 @@ assert.equal(
 
   console.log('OK plain feedback checks');
 }
+
+/* ---------- BGM synth / preference checks ---------- */
+
+{
+  const { readFileSync } = await import('node:fs');
+  const sfxBgm = await import('../src/audio/sfx.js');
+
+  assert.deepEqual(Object.keys(sfxBgm.BGM_STYLES).sort(), ['groove', 'quiet', 'tense']);
+  assert.equal(sfxBgm.DEFAULT_BGM_STYLE, 'groove');
+  assert.deepEqual(
+    sfxBgm.BGM_OPTIONS.map((o) => o.label),
+    ['安静', '有节奏', '紧张', '关'],
+  );
+  assert.equal(sfxBgm.normalizeBgmStyle('quiet'), 'quiet');
+  assert.equal(sfxBgm.normalizeBgmStyle('groove'), 'groove');
+  assert.equal(sfxBgm.normalizeBgmStyle('tense'), 'tense');
+  assert.equal(sfxBgm.normalizeBgmStyle('off'), 'off');
+  assert.equal(sfxBgm.normalizeBgmStyle('bogus'), 'groove');
+  assert.equal(sfxBgm.normalizeBgmStyle(undefined), 'groove');
+
+  for (const id of ['quiet', 'groove', 'tense']) {
+    const st = sfxBgm.BGM_STYLES[id];
+    assert.equal(st.label, sfxBgm.BGM_LABELS[id]);
+    assert.ok(st.volume >= 0.05 && st.volume <= 0.1, `${id} bgm volume stays light`);
+    assert.ok(st.loop >= 1 && st.loop <= 2, `${id} bgm loop 1-2s`);
+    assert.ok(st.filterFreq > 0, `${id} bgm has lowpass filter`);
+    assert.ok(Array.isArray(st.events) && st.events.length >= 3, `${id} has note sequence`);
+    assert.ok(Array.isArray(st.altEvents) && st.altEvents.length >= 3, `${id} has variation sequence`);
+    for (const ev of [...st.events, ...st.altEvents]) {
+      assert.ok(ev.t >= 0 && ev.t < st.loop, `${id} note offset within loop`);
+      assert.ok(ev.freq > 0 && ev.dur > 0, `${id} note synth params valid`);
+      assert.ok(ev.gain > 0 && ev.gain <= 1, `${id} note gain valid`);
+    }
+  }
+
+  sfxBgm.setMuted(false);
+  sfxBgm.startBgm('quiet');
+  assert.equal(sfxBgm.getBgmStyle(), 'quiet', 'bgm style recorded');
+  assert.equal(sfxBgm.isBgmPlaying(), false, 'no AudioContext in node -> not playing');
+  sfxBgm.setBgmStyle('tense');
+  assert.equal(sfxBgm.getBgmStyle(), 'tense');
+  sfxBgm.setMuted(true);
+  assert.equal(sfxBgm.isMuted(), true);
+  assert.equal(sfxBgm.getBgmStyle(), 'tense', 'mute keeps requested bgm style');
+  sfxBgm.setMuted(false);
+  assert.equal(sfxBgm.isMuted(), false);
+  sfxBgm.stopBgm();
+  assert.equal(sfxBgm.getBgmStyle(), 'off');
+  assert.equal(sfxBgm.setBgmStyle('off'), 'off');
+
+  const appSrcBgm = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  assert.ok(appSrcBgm.includes('poker-trainer-bgm'), 'bgm preference persisted');
+  assert.ok(appSrcBgm.includes('localStorage.setItem(BGM_KEY'), 'bgm style saved to localStorage');
+  assert.ok(appSrcBgm.includes('startBgm') && appSrcBgm.includes('stopBgm'), 'app controls bgm lifecycle');
+  for (const word of ['安静', '有节奏', '紧张', '关']) {
+    assert.ok(appSrcBgm.includes(word), `music menu label ${word}`);
+  }
+  const sfxSrcBgm = readFileSync(new URL('../src/audio/sfx.js', import.meta.url), 'utf8');
+  assert.ok(sfxSrcBgm.includes('createOscillator'), 'bgm uses oscillators');
+  assert.ok(sfxSrcBgm.includes('createBiquadFilter'), 'bgm uses filter');
+  assert.ok(sfxSrcBgm.includes('clearTimeout'), 'bgm clears scheduler timer');
+  assert.ok(!/\.(mp3|wav|ogg|m4a|aac)(['"`?]|$)/i.test(sfxSrcBgm), 'bgm does not reference audio files');
+
+  console.log('OK BGM synth / preference checks');
+}
