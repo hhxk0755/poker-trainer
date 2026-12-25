@@ -784,3 +784,198 @@ assert.equal(
   assert.ok(handsToCSV([{ ...mistakeRec, corrected: true }]).includes('"true"'));
   console.log('OK mistake book / corrected export checks');
 }
+
+/* ---------- 50-hand round evaluation ---------- */
+
+{
+  const {
+    ROUND_SIZE,
+    getRoundHands,
+    getRoundState,
+    pickRoundCloseTarget,
+    buildRoundReport,
+  } = await import('../src/storage/rounds.js');
+
+  assert.equal(ROUND_SIZE, 50);
+
+  const roundGame = synthGame({
+    heroSeat: 0,
+    potFinal: 1.5,
+    heroCommitted: 0,
+    heroHistory: [
+      { street: 'preflop', type: 'raise', amount: 2.5, toCall: 1, potBefore: 1.5, strength: 30, facingBet: true, facingRaise: false },
+    ],
+  });
+  const roundFb = buildFeedback(roundGame, 'round test');
+  const legacyRec = buildHandRecord(roundGame, 'round test', roundFb);
+  assert.equal(legacyRec.roundIndex, null, '3-arg record stays roundIndex null');
+  const roundRec = buildHandRecord(roundGame, 'round test', roundFb, 3);
+  assert.equal(roundRec.roundIndex, 3, '4th arg sets roundIndex');
+  assert.ok(handsToJSON([roundRec]).includes('"roundIndex": 3'));
+  assert.ok(handsToCSV([roundRec]).split('\r\n')[0].includes('roundIndex'));
+
+  let seq = 0;
+  const mk = (patch = {}) => {
+    seq += 1;
+    const mm = String(Math.floor(seq / 60)).padStart(2, '0');
+    const ss = String(seq % 60).padStart(2, '0');
+    return {
+      id: `r${seq}`,
+      timestamp: `2026-12-01T10:${mm}:${ss}.000Z`,
+      month: '2026-12',
+      roundIndex: 1,
+      position: 'UTG',
+      opponentType: 'calling-station',
+      heroCards: ['As', 'Kd'],
+      tag: null,
+      evSign: '+',
+      evEstimate: 0.4,
+      evResult: 0,
+      direction: '维持当前',
+      directionLine: '你这手应该是【维持当前】的方向',
+      reason: '测试理由：方向基本一致。',
+      heroHistory: [{ street: 'preflop', type: 'raise', amount: 2.5, toCall: 1, strength: 30 }],
+      ...patch,
+    };
+  };
+
+  const legacyOnly = getRoundState([{ id: 'old', timestamp: '2026-11-01T10:00:00.000Z', tag: '翻前放宽', evSign: '-', evEstimate: -2 }]);
+  assert.equal(legacyOnly.currentRound, 1);
+  assert.equal(legacyOnly.currentCount, 0);
+  assert.equal(legacyOnly.rounds.length, 0, 'legacy hands without roundIndex are ignored');
+
+  const hands17 = Array.from({ length: 17 }, (_, i) =>
+    mk({ id: `a${i}`, timestamp: `2026-12-01T10:${String(i).padStart(2, '0')}:00.000Z` }),
+  );
+  const st17 = getRoundState(hands17);
+  assert.equal(st17.currentRound, 1);
+  assert.equal(st17.currentCount, 17);
+  assert.equal(st17.rounds[0].closed, false);
+  assert.equal(st17.completedRounds.length, 0);
+
+  const hands50 = Array.from({ length: 50 }, (_, i) =>
+    mk({ id: `b${i}`, timestamp: `2026-12-01T11:${String(i).padStart(2, '0')}:00.000Z` }),
+  );
+  const st50 = getRoundState(hands50);
+  assert.equal(st50.rounds[0].closed, true, '50 hands closes the round');
+  assert.equal(st50.currentRound, 2, 'next round starts automatically');
+  assert.equal(st50.currentCount, 0);
+  assert.equal(st50.completedRounds.length, 1);
+
+  const earlyHands = [
+    mk({ id: 'e1', timestamp: '2026-12-01T12:01:00.000Z' }),
+    mk({ id: 'e2', timestamp: '2026-12-01T12:02:00.000Z', roundClosed: true }),
+    mk({ id: 'e3', timestamp: '2026-12-01T12:03:00.000Z' }),
+    mk({ id: 'e4', timestamp: '2026-12-01T12:04:00.000Z', roundIndex: 2 }),
+    mk({ id: 'e5', timestamp: '2026-12-01T12:05:00.000Z', roundIndex: 2 }),
+  ];
+  const stEarly = getRoundState(earlyHands);
+  assert.equal(stEarly.rounds[0].closed, true, 'early close marker closes the round');
+  assert.equal(stEarly.rounds[0].count, 3);
+  assert.equal(stEarly.currentRound, 2);
+  assert.equal(stEarly.currentCount, 2);
+  assert.equal(pickRoundCloseTarget(earlyHands, 2).id, 'e5', 'close target is the latest hand in round');
+  assert.equal(pickRoundCloseTarget([], 1), null);
+  assert.deepEqual(getRoundHands(earlyHands, 2).map((h) => h.id), ['e4', 'e5']);
+
+  const prev = [
+    mk({ id: 'p1', timestamp: '2026-12-01T09:01:00.000Z', roundIndex: 1, tag: '翻前放宽', evSign: '-', evEstimate: -5, evResult: -2, position: 'UTG' }),
+    mk({ id: 'p2', timestamp: '2026-12-01T09:02:00.000Z', roundIndex: 1, tag: '翻前放宽', evSign: '-', evEstimate: -5, evResult: -2, position: 'UTG' }),
+    mk({ id: 'p3', timestamp: '2026-12-01T09:03:00.000Z', roundIndex: 1, evEstimate: 0.3, evResult: 1, position: 'BTN', opponentType: 'fish' }),
+  ];
+
+  const cur = [];
+  cur.push(mk({ id: 'c1', roundIndex: 2, tag: '翻前放宽', evSign: '-', evEstimate: -4, evResult: -2, position: 'UTG' }));
+  cur.push(mk({ id: 'c2', roundIndex: 2, tag: '翻前放宽', evSign: '-', evEstimate: -4, evResult: -2, position: 'HJ' }));
+  for (let i = 0; i < 10; i++) {
+    cur.push(
+      mk({
+        id: `c${i + 3}`,
+        roundIndex: 2,
+        tag: '跟注过多',
+        evSign: '-',
+        evEstimate: -0.2,
+        evResult: -0.2,
+        position: 'CO',
+      }),
+    );
+  }
+  const wonHand = mk({
+    id: 'c13',
+    roundIndex: 2,
+    tag: 'bluff 失控',
+    evSign: '-',
+    evEstimate: -5,
+    evResult: 6,
+    position: 'BTN',
+    directionLine: '你这手应该是【更紧】的方向',
+  });
+  cur.push(wonHand);
+  cur.push(mk({ id: 'c14', roundIndex: 2, evSign: '-', evEstimate: -1, evResult: -1, position: 'CO', opponentType: 'fish' }));
+  cur.push(mk({ id: 'c15', roundIndex: 2, evEstimate: 0.5, evResult: 1, position: 'BTN', opponentType: 'fish' }));
+
+  const rep = buildRoundReport(2, cur, prev);
+  assert.equal(rep.roundIndex, 2);
+  assert.equal(rep.handCount, 15);
+  assert.equal(rep.disclaimer, DISCLAIMER);
+  assert.equal(rep.focus.tag, '翻前放宽', 'focus weights EV loss over raw frequency');
+  assert.ok(rep.focus.basis.includes('UTG/HJ'), 'focus basis mentions positions');
+  assert.ok(rep.focus.basis.includes('-8.0bb'), 'focus basis mentions cumulative loss');
+  assert.ok(rep.focus.basis.includes('跟注站'), 'focus basis mentions main opponent');
+  assert.ok(rep.goal.startsWith('下一轮：'));
+  assert.ok(rep.goal.includes('UTG/HJ'));
+  assert.ok(rep.goal.includes('只用强度达标的牌开池'));
+
+  assert.equal(rep.reviewHands.length, 3);
+  assert.equal(rep.reviewHands[0].id, wonHand.id, 'biggest loss ranked first');
+  assert.equal(rep.reviewHands[0].wonButWrong, true, 'won-but-wrong hand is flagged and reviewed');
+  assert.equal(rep.reviewHands[0].evEstimate, -5);
+  assert.equal(rep.reviewHands[0].evResult, 6);
+  assert.ok(rep.reviewHands[0].whatDone.includes('翻前 加注 2.5bb'));
+  assert.ok(rep.reviewHands[0].shouldDo.includes('更紧'));
+  assert.equal(rep.reviewHands[0].reason, '测试理由：方向基本一致。');
+  assert.equal(rep.reviewHands[1].loss, 4);
+  assert.equal(rep.reviewHands[2].loss, 4);
+
+  assert.equal(rep.evTotal, -15.5);
+  assert.equal(rep.comparison.prevHandCount, 3);
+  assert.equal(rep.comparison.prevEvTotal, -9.7);
+  assert.equal(rep.comparison.curEvTotal, -15.5);
+  assert.equal(rep.comparison.evDelta, -5.8);
+  const prevFocusRow = rep.comparison.tags.find((t) => t.label === '翻前放宽');
+  assert.equal(prevFocusRow.current, 2);
+  assert.equal(prevFocusRow.previous, 2);
+  assert.equal(prevFocusRow.delta, 0);
+  const callRow = rep.comparison.tags.find((t) => t.label === '跟注过多');
+  assert.equal(callRow.current, 10);
+  assert.equal(callRow.previous, 0);
+  assert.equal(rep.comparison.focusCompare.status, 'improved', 'prev focus loss 10 -> current 8 is improved');
+  assert.equal(rep.comparison.focusCompare.statusText, '改善');
+  assert.ok(rep.comparison.focusCompare.text.includes('翻前放宽'));
+  assert.equal(rep.comparison.focusCompare.focusChanged, false);
+
+  const rep1 = buildRoundReport(1, prev, null);
+  assert.equal(rep1.comparison, null, 'round 1 has no previous-round comparison');
+
+  const cleanHands = [
+    mk({ id: 'q1', roundIndex: 3, evEstimate: 0.5, evResult: 1 }),
+    mk({ id: 'q2', roundIndex: 3, evEstimate: 0.4, evResult: 0.5 }),
+  ];
+  const repClean = buildRoundReport(3, cleanHands, null);
+  assert.equal(repClean.focus.tag, null);
+  assert.equal(repClean.focus.title, '维持当前');
+  assert.equal(repClean.reviewHands.length, 0);
+  assert.ok(repClean.goal.startsWith('下一轮：保持'));
+  assert.ok(repClean.focus.basis.includes('未触发错误标签'));
+
+  const repNew = buildRoundReport(
+    3,
+    cleanHands.map((h, i) => (i === 0 ? { ...h, tag: '跟注过多', evSign: '-', evEstimate: -2 } : h)),
+    cleanHands,
+  );
+  assert.equal(repNew.comparison.focusCompare.status, 'worse');
+  assert.equal(repNew.comparison.focusCompare.focusChanged, true);
+  assert.ok(repNew.comparison.focusCompare.text.includes('跟注过多'));
+
+  console.log('OK round evaluation checks');
+}

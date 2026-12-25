@@ -1,0 +1,27 @@
+import { RoundReport } from './RoundReport.jsx';
+
+export function RoundReportModal({ report, onStartNext, onOpenStats, onClose }) {
+  return (
+    <div className="modal-backdrop">
+      <div
+        className="modal-card round-modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="轮次综合评估"
+      >
+        <RoundReport report={report} />
+        <div className="fb-actions">
+          <button className="btn btn-ghost" onClick={onOpenStats}>
+            看统计
+          </button>
+          <button className="btn btn-primary" onClick={onStartNext}>
+            开始下一轮
+          </button>
+        </div>
+        <button className="link-btn" onClick={onClose}>
+          稍后再说
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createHand, heroAct, stepAuto, legalActions, STREET_NAMES } from './game/engine.js';
 import { buildFeedback } from './game/feedback.js';
 import { buildHandRecord } from './storage/record.js';
-import { saveHand } from './storage/db.js';
+import { getAllHands, saveHand, closeRound } from './storage/db.js';
+import { ROUND_SIZE, getRoundState, getRoundHands, buildRoundReport } from './storage/rounds.js';
 import { SetupPanel } from './components/SetupPanel.jsx';
 import { Table } from './components/Table.jsx';
 import { ActionLog } from './components/ActionLog.jsx';
@@ -10,6 +11,7 @@ import { ActionBar } from './components/ActionBar.jsx';
 import { JudgmentModal } from './components/JudgmentModal.jsx';
 import { FeedbackModal } from './components/FeedbackModal.jsx';
 import { StatsPanel } from './components/StatsPanel.jsx';
+import { RoundReportModal } from './components/RoundReportModal.jsx';
 import {
   sfxDeal,
   sfxFlip,
@@ -25,6 +27,13 @@ const OPP_PACE_MIN = 800;
 const OPP_PACE_MAX = 1250;
 const paceMs = () => OPP_PACE_MIN + Math.floor(Math.random() * (OPP_PACE_MAX - OPP_PACE_MIN + 1));
 const MUTE_KEY = 'poker-trainer-muted';
+
+async function loadReportForRound(roundIndex) {
+  const hands = await getAllHands();
+  const current = getRoundHands(hands, roundIndex);
+  const prev = roundIndex > 1 ? getRoundHands(hands, roundIndex - 1) : [];
+  return buildRoundReport(roundIndex, current, prev.length ? prev : null);
+}
 
 export default function App() {
   const [config, setConfig] = useState({
@@ -46,6 +55,27 @@ export default function App() {
       return false;
     }
   });
+  const [round, setRound] = useState({ roundIndex: 1, count: 0, closed: false, ready: false });
+  const [roundReport, setRoundReport] = useState(null);
+  const [reportShownIndex, setReportShownIndex] = useState(null);
+  const [assessing, setAssessing] = useState(false);
+  const pendingSaveRef = useRef(Promise.resolve());
+
+  useEffect(() => {
+    let alive = true;
+    getAllHands()
+      .then((hands) => {
+        if (!alive) return;
+        const rs = getRoundState(hands);
+        setRound({ roundIndex: rs.currentRound, count: rs.currentCount, closed: false, ready: true });
+      })
+      .catch(() => {
+        if (alive) setRound((r) => ({ ...r, ready: true }));
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     setMuted(muted);
@@ -59,6 +89,9 @@ export default function App() {
   const toggleMute = () => setMutedState((m) => !m);
 
   const startHand = (cfg = config) => {
+    setRound((r) =>
+      r.closed ? { ...r, roundIndex: r.roundIndex + 1, count: 0, closed: false } : r,
+    );
     setGame(
       createHand({
         heroSeat: cfg.heroSeat,
@@ -69,6 +102,7 @@ export default function App() {
     );
     sfxDeal();
     setModal('none');
+    setRoundReport(null);
     setJudgment('');
     setFeedback(null);
   };
@@ -139,6 +173,18 @@ export default function App() {
     setGame((g) => (g ? heroAct(g, action) : g));
   };
 
+  const openRoundReport = async (roundIndex) => {
+    try {
+      await pendingSaveRef.current.catch(() => {});
+      const report = await loadReportForRound(roundIndex);
+      setRoundReport(report);
+      setReportShownIndex(roundIndex);
+      setModal('none');
+    } catch (err) {
+      console.warn('生成轮次评估失败', err);
+    }
+  };
+
   const onSubmitJudgment = (text) => {
     const clean = text.trim();
     if (!clean || !game) return;
@@ -146,28 +192,117 @@ export default function App() {
     const fb = buildFeedback(game, clean);
     setFeedback(fb);
     setModal('feedback');
-    saveHand(buildHandRecord(game, clean, fb)).catch((err) => {
-      console.warn('手牌存档失败', err);
+    const handRoundIndex = round.roundIndex;
+    const record = buildHandRecord(game, clean, fb, handRoundIndex);
+    setRound((r) => {
+      if (r.roundIndex !== handRoundIndex) return r;
+      const nextCount = Math.min(ROUND_SIZE, r.count + 1);
+      return { ...r, count: nextCount, closed: nextCount >= ROUND_SIZE };
     });
+    pendingSaveRef.current = saveHand(record)
+      .then(async () => {
+        const hands = await getAllHands();
+        const rs = getRoundState(hands);
+        const saved = rs.rounds.find((x) => x.index === handRoundIndex);
+        if (!saved) return;
+        setRound((r) =>
+          r.roundIndex === handRoundIndex
+            ? { ...r, count: saved.count, closed: saved.closed, ready: true }
+            : r,
+        );
+      })
+      .catch((err) => {
+        console.warn('手牌存档失败', err);
+      });
   };
+
+  const handleNextHand = () => {
+    if (round.closed && reportShownIndex !== round.roundIndex) {
+      openRoundReport(round.roundIndex);
+      return;
+    }
+    startHand(config);
+  };
+
+  const onFeedbackClose = () => {
+    if (round.closed && reportShownIndex !== round.roundIndex) {
+      openRoundReport(round.roundIndex);
+      return;
+    }
+    setModal('none');
+  };
+
+  const onEarlyAssess = async () => {
+    if (assessing || !round.ready || round.closed || round.count <= 0) return;
+    const closingIndex = round.roundIndex;
+    setAssessing(true);
+    try {
+      await pendingSaveRef.current.catch(() => {});
+      await closeRound(closingIndex);
+      const report = await loadReportForRound(closingIndex);
+      setRoundReport(report);
+      setReportShownIndex(closingIndex);
+      setRound((r) =>
+        r.roundIndex === closingIndex
+          ? { ...r, roundIndex: closingIndex + 1, count: 0, closed: false }
+          : r,
+      );
+      setGame(null);
+      setScreen('setup');
+      setModal('none');
+      setJudgment('');
+      setFeedback(null);
+    } catch (err) {
+      console.warn('提前评估失败', err);
+    } finally {
+      setAssessing(false);
+    }
+  };
+
+  const onReportStartNext = () => {
+    setRoundReport(null);
+    startHand(config);
+  };
+
+  const onReportOpenStats = () => {
+    setRoundReport(null);
+    setGame(null);
+    setScreen('stats');
+    setModal('none');
+  };
+
+  const roundReportModal = roundReport ? (
+    <RoundReportModal
+      report={roundReport}
+      onStartNext={onReportStartNext}
+      onOpenStats={onReportOpenStats}
+      onClose={() => setRoundReport(null)}
+    />
+  ) : null;
 
   if (!game) {
     if (screen === 'stats') {
       return (
-        <div className="app setup-screen stats-screen">
-          <StatsPanel onBack={() => setScreen('setup')} />
-        </div>
+        <>
+          <div className="app setup-screen stats-screen">
+            <StatsPanel onBack={() => setScreen('setup')} />
+          </div>
+          {roundReportModal}
+        </>
       );
     }
     return (
-      <div className="app setup-screen">
-        <SetupPanel
-          config={config}
-          onChange={setConfig}
-          onStart={() => startHand(config)}
-          onOpenStats={() => setScreen('stats')}
-        />
-      </div>
+      <>
+        <div className="app setup-screen">
+          <SetupPanel
+            config={config}
+            onChange={setConfig}
+            onStart={() => startHand(config)}
+            onOpenStats={() => setScreen('stats')}
+          />
+        </div>
+        {roundReportModal}
+      </>
     );
   }
 
@@ -178,30 +313,61 @@ export default function App() {
   return (
     <div className="app table-screen">
       <header className="topbar">
-        <div className="topbar-title">扑克训练器</div>
-        <div className="topbar-chips">
-          <span className="chip">{game.config.tableSize || 6}-max</span>
-          <span className="chip">{hero.position}</span>
-          <span className="chip">{game.config.stackDepth}bb</span>
-          <span className="chip">{game.phase === 'hand-over' ? '已结束' : STREET_NAMES[game.street]}</span>
+        <div className="topbar-main">
+          <div className="topbar-title">扑克训练器</div>
+          <div className="topbar-chips">
+            <span className="chip">{game.config.tableSize || 6}-max</span>
+            <span className="chip">{hero.position}</span>
+            <span className="chip">{game.config.stackDepth}bb</span>
+            <span className="chip">{game.phase === 'hand-over' ? '已结束' : STREET_NAMES[game.street]}</span>
+          </div>
+          <button
+            className="topbar-btn"
+            onClick={toggleMute}
+            title={muted ? '声音已关' : '声音已开'}
+          >
+            {muted ? '🔇' : '🔊'}
+          </button>
+          <button
+            className="topbar-btn"
+            onClick={() => {
+              setGame(null);
+              setModal('none');
+              setScreen('setup');
+            }}
+          >
+            设置
+          </button>
         </div>
-        <button
-          className="topbar-btn"
-          onClick={toggleMute}
-          title={muted ? '声音已关' : '声音已开'}
-        >
-          {muted ? '🔇' : '🔊'}
-        </button>
-        <button
-          className="topbar-btn"
-          onClick={() => {
-            setGame(null);
-            setModal('none');
-            setScreen('setup');
-          }}
-        >
-          设置
-        </button>
+        <div className="round-strip">
+          <span className="round-label">第 {round.roundIndex} 轮</span>
+          <span className="round-count">
+            本轮 {Math.min(round.count, ROUND_SIZE)}/{ROUND_SIZE} 手
+          </span>
+          <div className="round-track">
+            <div
+              className="round-track-fill"
+              style={{ width: `${Math.min(100, Math.round((round.count / ROUND_SIZE) * 100))}%` }}
+            />
+          </div>
+          <button
+            type="button"
+            className="round-assess-btn"
+            onClick={onEarlyAssess}
+            disabled={!round.ready || round.closed || round.count <= 0 || assessing}
+            title={
+              !round.ready
+                ? '正在读取轮次进度'
+                : round.closed
+                  ? '本轮已完成'
+                  : round.count <= 0
+                    ? '本轮暂无已存档手牌'
+                    : '立即评估本轮并结束'
+            }
+          >
+            {assessing ? '评估中…' : '提前评估'}
+          </button>
+        </div>
       </header>
 
       <main className="table-main">
@@ -215,7 +381,7 @@ export default function App() {
         legal={legal}
         heroTurn={heroTurn}
         onAction={onAction}
-        onNext={() => startHand(config)}
+        onNext={handleNextHand}
         onReopen={() => setModal(feedback ? 'feedback' : 'judge')}
       />
 
@@ -232,10 +398,11 @@ export default function App() {
         <FeedbackModal
           feedback={feedback}
           judgment={judgment}
-          onNext={() => startHand(config)}
-          onClose={() => setModal('none')}
+          onNext={handleNextHand}
+          onClose={onFeedbackClose}
         />
       )}
+      {roundReportModal}
     </div>
   );
 }

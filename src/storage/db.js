@@ -1,3 +1,5 @@
+import { pickRoundCloseTarget } from './rounds.js';
+
 const DB_NAME = 'poker-trainer';
 const DB_VERSION = 1;
 const STORE = 'hands';
@@ -67,6 +69,39 @@ export async function setHandCorrected(id, corrected) {
     tx.onabort = () => {
       db.close();
       reject(tx.error || new Error('更新已纠正标记被中止'));
+    };
+  });
+}
+
+export async function closeRound(roundIndex) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    const req = store.getAll();
+    let updated = false;
+    req.onsuccess = () => {
+      const rows = Array.isArray(req.result) ? req.result : [];
+      const target = pickRoundCloseTarget(rows, roundIndex);
+      if (!target) return;
+      store.put({
+        ...target,
+        roundClosed: true,
+        roundClosedAt: new Date().toISOString(),
+      });
+      updated = true;
+    };
+    tx.oncomplete = () => {
+      db.close();
+      resolve(updated);
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error || new Error('结束轮次失败'));
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error || new Error('结束轮次被中止'));
     };
   });
 }

@@ -2,6 +2,7 @@ const CSV_COLUMNS = [
   'id',
   'timestamp',
   'month',
+  'roundIndex',
   'position',
   'tableSize',
   'stackDepth',

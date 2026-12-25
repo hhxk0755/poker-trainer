@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { getAllHands, setHandCorrected } from '../storage/db.js';
 import { aggregateHands } from '../storage/stats.js';
 import { getMistakeHands } from '../storage/mistakes.js';
+import { ROUND_SIZE, getRoundState, buildRoundReport } from '../storage/rounds.js';
 import { handsToCSV, handsToJSON, downloadText } from '../storage/export.js';
 import { EV_NOTE } from '../game/reference.js';
 import { MistakeBook } from './MistakeBook.jsx';
+import { RoundReport } from './RoundReport.jsx';
 
 function fmtEv(value) {
   const v = Math.round(value * 10) / 10;
@@ -43,6 +45,7 @@ export function StatsPanel({ onBack }) {
   const [hands, setHands] = useState([]);
   const [status, setStatus] = useState('loading');
   const [tab, setTab] = useState('stats');
+  const [selectedRoundIndex, setSelectedRoundIndex] = useState(null);
 
   useEffect(() => {
     let alive = true;
@@ -62,6 +65,22 @@ export function StatsPanel({ onBack }) {
 
   const stats = useMemo(() => aggregateHands(hands), [hands]);
   const mistakeCount = useMemo(() => getMistakeHands(hands).length, [hands]);
+  const roundState = useMemo(() => getRoundState(hands), [hands]);
+  const completedRounds = roundState.completedRounds;
+  const latestCompletedIndex = completedRounds.length
+    ? completedRounds[completedRounds.length - 1].index
+    : null;
+  const activeRoundIndex =
+    selectedRoundIndex != null && completedRounds.some((r) => r.index === selectedRoundIndex)
+      ? selectedRoundIndex
+      : latestCompletedIndex;
+  const activeRoundReport = useMemo(() => {
+    if (activeRoundIndex == null) return null;
+    const round = completedRounds.find((r) => r.index === activeRoundIndex);
+    if (!round) return null;
+    const prev = roundState.rounds.find((r) => r.index === activeRoundIndex - 1);
+    return buildRoundReport(activeRoundIndex, round.hands, prev && prev.hands.length ? prev.hands : null);
+  }, [activeRoundIndex, completedRounds, roundState]);
   const evMaxAbs = Math.max(0.5, ...stats.evCurve.map((h) => Math.abs(h.evEstimate)));
   const dateTag = new Date().toISOString().slice(0, 10);
 
@@ -109,6 +128,15 @@ export function StatsPanel({ onBack }) {
           onClick={() => setTab('mistakes')}
         >
           错题本{mistakeCount > 0 ? ` · ${mistakeCount}` : ''}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'rounds'}
+          className={`stats-tab ${tab === 'rounds' ? 'active' : ''}`}
+          onClick={() => setTab('rounds')}
+        >
+          轮次{completedRounds.length > 0 ? ` · ${completedRounds.length}` : ''}
         </button>
       </div>
 
@@ -235,6 +263,67 @@ export function StatsPanel({ onBack }) {
 
       {status === 'ready' && tab === 'mistakes' && (
         <MistakeBook hands={hands} onToggleCorrected={onToggleCorrected} />
+      )}
+
+      {status === 'ready' && tab === 'rounds' && (
+        <>
+          <section className="stats-card">
+            <div className="stats-label">当前进度</div>
+            <div className="round-current-line">
+              <span>第 {roundState.currentRound} 轮</span>
+              <span>
+                本轮 {roundState.currentCount}/{ROUND_SIZE} 手
+              </span>
+            </div>
+            <div className="stat-track">
+              <div
+                className="stat-fill"
+                style={{
+                  width: `${Math.min(100, Math.round((roundState.currentCount / ROUND_SIZE) * 100))}%`,
+                }}
+              />
+            </div>
+            <div className="mb-hint">
+              每 {ROUND_SIZE} 手自动生成评估，也可在牌桌顶栏点「提前评估」。
+            </div>
+          </section>
+
+          {completedRounds.length > 0 ? (
+            <>
+              {completedRounds.length > 1 && (
+                <div className="round-picker">
+                  {completedRounds
+                    .slice()
+                    .reverse()
+                    .map((r) => (
+                      <button
+                        key={r.index}
+                        type="button"
+                        className={`pill ${activeRoundIndex === r.index ? 'active' : ''}`}
+                        onClick={() => setSelectedRoundIndex(r.index)}
+                      >
+                        第 {r.index} 轮 · {r.count} 手
+                      </button>
+                    ))}
+                </div>
+              )}
+              {activeRoundReport && (
+                <section className="stats-card round-report-card">
+                  <RoundReport report={activeRoundReport} />
+                </section>
+              )}
+            </>
+          ) : (
+            <section className="stats-card">
+              <div className="stats-label">轮次评估</div>
+              <div className="stats-empty-line">
+                还没有完成的轮次。打满 {ROUND_SIZE} 手或点「提前评估」后会在这里生成综合评估。
+              </div>
+            </section>
+          )}
+
+          <div className="stats-note">所有数据只保存在本机 IndexedDB，不会上传到任何服务器。</div>
+        </>
       )}
     </div>
   );

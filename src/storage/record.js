@@ -1,10 +1,11 @@
-export function buildHandRecord(game, judgment, feedback) {
+export function buildHandRecord(game, judgment, feedback, roundIndex = null) {
   const hero = game.players[game.heroSeat];
   const timestamp = new Date().toISOString();
   return {
     id: game.handId,
     timestamp,
     month: timestamp.slice(0, 7),
+    roundIndex: Number.isInteger(roundIndex) ? roundIndex : null,
     position: hero.position,
     tableSize: game.config.tableSize || 6,
     stackDepth: game.config.stackDepth,
