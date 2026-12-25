@@ -705,18 +705,36 @@ textarea {
 
 .log {
   flex: none;
-  height: 44px;
-  padding: 4px 12px;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 1px;
-  overflow: hidden;
+  height: 76px;
+  padding: 5px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(242, 193, 78, 0.35) transparent;
   font-size: 11.5px;
   line-height: 1.3;
   color: #8fb0a3;
   background: rgba(4, 12, 9, 0.6);
   border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.log::-webkit-scrollbar {
+  width: 4px;
+}
+
+.log::-webkit-scrollbar-thumb {
+  background: rgba(242, 193, 78, 0.35);
+  border-radius: 999px;
+}
+
+.log-list {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 1px;
 }
 
 .log-line {
@@ -1514,7 +1532,8 @@ textarea {
   }
 
   .log {
-    height: 38px;
+    height: 60px;
+    padding: 4px 12px;
   }
 }
 
