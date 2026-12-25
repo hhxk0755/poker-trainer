@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { POSITION_DIR_TEXT } from '../game/reference.js';
 import { buildReviewLayers } from '../game/review.js';
+import { buildPlainFeedback } from '../game/plain.js';
 import { ReviewLayers } from './ReviewLayers.jsx';
 
 function fmtEv(value) {
@@ -10,7 +11,9 @@ function fmtEv(value) {
 
 export function FeedbackModal({ feedback, judgment, record, onNext, onClose }) {
   const fb = feedback;
+  const [plainMode, setPlainMode] = useState(false);
   const layers = useMemo(() => (record ? buildReviewLayers(record) : null), [record]);
+  const plain = useMemo(() => buildPlainFeedback(fb), [fb]);
   const adj = fb.tableSizeAdjust;
   const counter = fb.counterCard || fb.mainOpponent?.counterCard || null;
   const posDirLabel = POSITION_DIR_TEXT[fb.positionDir] || fb.positionDir;
@@ -29,9 +32,29 @@ export function FeedbackModal({ feedback, judgment, record, onNext, onClose }) {
   return (
     <div className="modal-backdrop">
       <div className="modal-card feedback-card">
-        <div className="modal-kicker">参考方向 · 已解锁</div>
+        <div className="fb-head">
+          <div className="modal-kicker">{plainMode ? '大白话 · 参考方向' : '参考方向 · 已解锁'}</div>
+          <button
+            type="button"
+            className={`fb-mode-btn${plainMode ? ' active' : ''}`}
+            onClick={() => setPlainMode((v) => !v)}
+          >
+            {plainMode ? '看专业版' : '大白话'}
+          </button>
+        </div>
         <div className="result-line">{fb.summary}</div>
 
+        {plainMode ? (
+          <div className="fb-plain-card">
+            <div className="fb-plain-headline">{plain.headline}</div>
+            <ul className="fb-plain-bullets">
+              {plain.bullets.map((line, idx) => (
+                <li key={idx}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <>
         <div className="fb-block fb-plain">
           <div className="fb-label">你的判断</div>
           {judgment ? (
@@ -137,6 +160,8 @@ export function FeedbackModal({ feedback, judgment, record, onNext, onClose }) {
             <div className="fb-label fb-review-title">六层复盘 · 方向 / EV 归因 / 修正</div>
             <ReviewLayers layers={layers} />
           </div>
+        )}
+          </>
         )}
 
         <div className="fb-actions">

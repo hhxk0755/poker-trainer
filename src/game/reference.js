@@ -540,3 +540,9 @@ export const FEEDBACK_TEMPLATES = {
       `对手是职业玩家，在 ${pos} 弃掉这手牌符合 GTO 的紧度，保持即可。`,
   },
 };
+
+export {
+  PLAIN_OPPONENT_TIPS,
+  PLAIN_TAG_EXPLANATIONS,
+  buildPlainFeedback,
+} from './plain.js';

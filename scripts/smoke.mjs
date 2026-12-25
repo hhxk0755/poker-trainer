@@ -1418,3 +1418,202 @@ assert.equal(
 
   console.log('OK optional judgment / auto evaluation / hand-over flow checks');
 }
+
+/* ---------- plain feedback (大白话) ---------- */
+
+{
+  const { readFileSync } = await import('node:fs');
+  const { buildPlainFeedback, PLAIN_OPPONENT_TIPS, PLAIN_TAG_EXPLANATIONS } = await import(
+    '../src/game/plain.js'
+  );
+  const referenceModule = await import('../src/game/reference.js');
+  assert.equal(referenceModule.buildPlainFeedback, buildPlainFeedback, 'reference re-exports buildPlainFeedback');
+
+  const oppTypes = ['calling-station', 'fish', 'loose-passive', 'tight-weak', 'pro'];
+  assert.deepEqual(Object.keys(PLAIN_OPPONENT_TIPS).sort(), [...oppTypes].sort());
+
+  const tagLabels = ['翻前放宽', '跟注过多', 'bluff 失控', '深筹码乱打', '局选错'];
+  assert.deepEqual(Object.keys(PLAIN_TAG_EXPLANATIONS).sort(), [...tagLabels].sort());
+
+  const jargon = ['范围', '频率', 'EV', 'SPR', '剥削', 'GTO', 'VPIP', 'solver', '赔率', '基线', '归因', '偏离', '六层', '薄价值'];
+  const dirCues = {
+    更紧: ['收着', '少打', '少跟'],
+    更宽: ['放开', '多打', '多下注'],
+    维持当前: ['保持', '没问题'],
+  };
+  const oppositeCues = {
+    更紧: ['放开点', '多打多下注'],
+    更宽: ['收着点'],
+    维持当前: ['收着点', '放开点'],
+  };
+
+  const scenarios = [];
+  const withType = (g, type) => ({
+    ...g,
+    players: g.players.map((p) => (p.isHero ? p : { ...p, type })),
+  });
+
+  for (const type of oppTypes) {
+    const gTight = withType(
+      synthGame({
+        heroSeat: 0,
+        potFinal: 1.5,
+        heroCommitted: 0,
+        heroHistory: [
+          { street: 'preflop', type: 'raise', amount: 2.5, toCall: 1, potBefore: 1.5, strength: 30, facingBet: true, facingRaise: false },
+        ],
+      }),
+      type,
+    );
+    const fbTight = buildFeedback(gTight, 'plain test');
+    scenarios.push({ type, fb: fbTight, plain: buildPlainFeedback(fbTight) });
+
+    const gWide = withType(
+      synthGame({
+        heroSeat: 3,
+        potFinal: 1.5,
+        heroCommitted: 0,
+        heroHistory: [
+          { street: 'preflop', type: 'fold', amount: 0, toCall: 1, potBefore: 1.5, strength: 40, facingBet: true, facingRaise: false },
+        ],
+      }),
+      type,
+    );
+    const fbWide = buildFeedback(gWide, 'plain test');
+    scenarios.push({ type, fb: fbWide, plain: buildPlainFeedback(fbWide) });
+
+    const gKeep = withType(
+      synthGame({
+        heroSeat: 0,
+        potFinal: 1.5,
+        heroCommitted: 0,
+        heroHistory: [
+          { street: 'preflop', type: 'fold', amount: 0, toCall: 1, potBefore: 1.5, strength: 30, facingBet: true, facingRaise: false },
+        ],
+      }),
+      type,
+    );
+    const fbKeep = buildFeedback(gKeep, 'plain test');
+    scenarios.push({ type, fb: fbKeep, plain: buildPlainFeedback(fbKeep) });
+  }
+
+  for (const { type, fb, plain } of scenarios) {
+    assert.equal(typeof plain.headline, 'string');
+    assert.ok(plain.headline.length > 8, 'plain headline exists');
+    assert.ok(Array.isArray(plain.bullets), 'plain bullets is array');
+    assert.ok(plain.bullets.length >= 3 && plain.bullets.length <= 4, 'plain bullets 3-4');
+    assert.ok(plain.bullets.every((b) => typeof b === 'string' && b.length > 0));
+    assert.ok(plain.headline.includes(PLAIN_OPPONENT_TIPS[type].name), 'headline names opponent');
+    assert.ok(
+      plain.bullets.some((b) => b.includes(PLAIN_OPPONENT_TIPS[type].mantra)),
+      'bullets include opponent mantra',
+    );
+
+    const text = `${plain.headline}\n${plain.bullets.join('\n')}`;
+    for (const term of jargon) {
+      assert.ok(!text.includes(term), `plain feedback must not contain "${term}" (${type})`);
+    }
+    const cues = dirCues[fb.direction];
+    assert.ok(cues, `known direction ${fb.direction}`);
+    assert.ok(
+      cues.some((cue) => text.includes(cue)),
+      `plain conclusion matches direction ${fb.direction} (${type})`,
+    );
+    for (const bad of oppositeCues[fb.direction]) {
+      assert.ok(!text.includes(bad), `plain must not contradict direction ${fb.direction}: ${bad}`);
+    }
+  }
+
+  {
+    const callGame = synthGame({
+      heroSeat: 1,
+      heroHistory: [
+        { street: 'preflop', type: 'call', amount: 1, toCall: 1, potBefore: 1.5, strength: 50, facingBet: true, facingRaise: false },
+        { street: 'flop', type: 'call', amount: 2, toCall: 2, potBefore: 5, strength: 45, facingBet: true, facingRaise: false },
+      ],
+    });
+    const callFb = buildFeedback(callGame, 'test');
+    assert.equal(callFb.tag, '跟注过多');
+    const callPlain = buildPlainFeedback(callFb);
+    const callText = `${callPlain.headline}\n${callPlain.bullets.join('\n')}`;
+    assert.ok(callText.includes('跟了 2 次'), 'plain call-too-much includes call count from reason');
+    assert.ok(callText.includes('弱牌不该跟'), 'plain call-too-much explains the fix');
+  }
+
+  for (const label of tagLabels) {
+    const fakeFb = {
+      tag: label,
+      direction: '更紧',
+      reason: '',
+      ev: null,
+      mainOpponent: { type: 'calling-station', name: '跟注站' },
+    };
+    const plain = buildPlainFeedback(fakeFb);
+    const text = `${plain.headline}\n${plain.bullets.join('\n')}`;
+    const core = PLAIN_TAG_EXPLANATIONS[label].replace(/（.*$/, '');
+    assert.ok(text.includes(core), `tag plain explanation included: ${label}`);
+    for (const term of jargon) {
+      assert.ok(!text.includes(term), `tag plain feedback must not contain "${term}" (${label})`);
+    }
+  }
+
+  {
+    const deepFb = buildFeedback(
+      synthGame({
+        heroSeat: 3,
+        stackDepth: 200,
+        potFinal: 80,
+        heroCommitted: 40,
+        heroHistory: [
+          { street: 'preflop', type: 'raise', amount: 3, toCall: 1, potBefore: 1.5, strength: 70, facingBet: true, facingRaise: false },
+        ],
+      }),
+      'test',
+    );
+    assert.equal(deepFb.tag, '深筹码乱打');
+    const deepPlain = buildPlainFeedback(deepFb);
+    assert.ok(
+      deepPlain.bullets.some((b) => b.includes('亏的打法') && b.includes('8 个底池')),
+      'plain EV loss bullet',
+    );
+
+    const keepFb = buildFeedback(
+      synthGame({
+        heroSeat: 0,
+        potFinal: 1.5,
+        heroCommitted: 0,
+        heroHistory: [
+          { street: 'preflop', type: 'fold', amount: 0, toCall: 1, potBefore: 1.5, strength: 30, facingBet: true, facingRaise: false },
+        ],
+      }),
+      'test',
+    );
+    assert.equal(keepFb.direction, '维持当前');
+    assert.equal(keepFb.ev.sign, '+');
+    const keepPlain = buildPlainFeedback(keepFb);
+    assert.ok(keepPlain.bullets.some((b) => b.includes('赚')), 'plain EV gain bullet');
+
+    const neutralFb = buildFeedback(
+      synthGame({
+        heroSeat: 3,
+        potFinal: 1.5,
+        heroCommitted: 0,
+        heroHistory: [
+          { street: 'preflop', type: 'fold', amount: 0, toCall: 1, potBefore: 1.5, strength: 40, facingBet: true, facingRaise: false },
+        ],
+      }),
+      'test',
+    );
+    assert.equal(neutralFb.direction, '更宽');
+    const neutralPlain = buildPlainFeedback(neutralFb);
+    assert.ok(neutralPlain.bullets.some((b) => b.includes('不赚不亏')), 'plain neutral EV bullet');
+  }
+
+  const modalSrc = readFileSync(new URL('../src/components/FeedbackModal.jsx', import.meta.url), 'utf8');
+  assert.ok(modalSrc.includes('buildPlainFeedback'), 'feedback modal uses plain feedback builder');
+  assert.ok(modalSrc.includes('大白话'), 'feedback modal offers plain mode toggle');
+  assert.ok(modalSrc.includes('看专业版'), 'feedback modal can switch back to pro mode');
+  assert.ok(modalSrc.includes('ReviewLayers'), 'pro mode keeps six-layer review');
+
+  console.log('OK plain feedback checks');
+}
