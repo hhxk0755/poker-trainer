@@ -1,19 +1,107 @@
-import { useState } from 'react';
-import { summarizeResult } from '../game/feedback.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { cardLabel, isRed } from '../game/cards.js';
+import {
+  buildHandReview,
+  buildQuickTemplates,
+  insertTerm,
+  JUDGMENT_TERMS,
+} from '../game/judgment.js';
 
 export function JudgmentModal({ game, initialText = '', onSubmit, onAbandon }) {
   const [text, setText] = useState(initialText);
+  const inputRef = useRef(null);
+  const [caretReq, setCaretReq] = useState(null);
   const ok = text.trim().length > 0;
-  const summary = summarizeResult(game);
+  const recap = useMemo(() => buildHandReview(game), [game]);
+  const templates = useMemo(() => buildQuickTemplates(game), [game]);
+
+  useEffect(() => {
+    if (!caretReq || !inputRef.current) return;
+    const el = inputRef.current;
+    el.focus();
+    const pos = Math.max(0, Math.min(el.value.length, caretReq.pos));
+    try {
+      el.setSelectionRange(pos, pos);
+    } catch {
+      /* ignore unsupported */
+    }
+  }, [caretReq]);
+
+  const applyTemplate = (tpl) => {
+    if (inputRef.current) inputRef.current.focus();
+    setText(tpl.text);
+    setCaretReq({ pos: tpl.cursor });
+  };
+
+  const addTerm = (term) => {
+    const el = inputRef.current;
+    const start = el ? el.selectionStart : text.length;
+    const end = el ? el.selectionEnd : text.length;
+    const res = insertTerm(text, start, end, term);
+    if (el) el.focus();
+    setText(res.text);
+    setCaretReq({ pos: res.cursor });
+  };
 
   return (
     <div className="modal-backdrop">
-      <div className="modal-card">
+      <div className="modal-card judge-card">
         <div className="modal-kicker">本手结束</div>
-        <div className="result-line">{summary}</div>
         <h2 className="modal-title">先写判断</h2>
         <p className="modal-sub">这手你为什么这么打？写下你的思路，提交后才能解锁参考方向与反馈。</p>
+
+        <section className="judge-recap" aria-label="这一手回顾">
+          <div className="judge-recap-head">
+            <span className="judge-recap-title">这一手回顾</span>
+            <span className="judge-recap-tag">只读事实</span>
+          </div>
+          <div className="judge-recap-grid">
+            <div className="judge-recap-item">
+              <span className="judge-recap-label">手牌</span>
+              <span className="judge-recap-value judge-recap-cards">
+                {recap.hole.length > 0
+                  ? recap.hole.map((card) => (
+                      <span
+                        key={card}
+                        className={`judge-recap-card ${isRed(card) ? 'red' : 'black'}`}
+                      >
+                        {cardLabel(card)}
+                      </span>
+                    ))
+                  : '—'}
+              </span>
+            </div>
+            <div className="judge-recap-item">
+              <span className="judge-recap-label">位置</span>
+              <span className="judge-recap-value">{recap.position}</span>
+            </div>
+            <div className="judge-recap-item">
+              <span className="judge-recap-label">筹码深度</span>
+              <span className="judge-recap-value">{recap.stackDepth}bb</span>
+            </div>
+            <div className="judge-recap-item">
+              <span className="judge-recap-label">主要对手</span>
+              <span className="judge-recap-value">{recap.opponentName}</span>
+            </div>
+          </div>
+          {recap.board.length > 0 && (
+            <div className="judge-recap-row">
+              <span className="judge-recap-label">牌面</span>
+              <span className="judge-recap-value">{recap.boardText}</span>
+            </div>
+          )}
+          <div className="judge-recap-row">
+            <span className="judge-recap-label">行动线</span>
+            <span className="judge-recap-value judge-recap-actions">{recap.actionLine}</span>
+          </div>
+          <div className="judge-recap-row">
+            <span className="judge-recap-label">结果</span>
+            <span className="judge-recap-value">{recap.result}</span>
+          </div>
+        </section>
+
         <textarea
+          ref={inputRef}
           className="judge-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -21,6 +109,42 @@ export function JudgmentModal({ game, initialText = '', onSubmit, onAbandon }) {
           rows={4}
           autoFocus
         />
+
+        <div className="judge-tools">
+          <div className="judge-tools-label">快捷模板 · 点一下填入半句，再补全你的理由</div>
+          <div className="judge-template-row">
+            {templates.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                className="judge-template-btn"
+                title={tpl.text}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyTemplate(tpl)}
+              >
+                {tpl.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="judge-tools">
+          <div className="judge-tools-label">术语提示 · 点一下插入输入框</div>
+          <div className="judge-term-row">
+            {JUDGMENT_TERMS.map((term) => (
+              <button
+                key={term}
+                type="button"
+                className="judge-term-chip"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => addTerm(term)}
+              >
+                {term}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="judge-foot">
           {!ok && <span className="judge-warn">未填写判断，无法解锁反馈</span>}
         </div>

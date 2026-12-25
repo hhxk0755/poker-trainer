@@ -979,3 +979,204 @@ assert.equal(
 
   console.log('OK round evaluation checks');
 }
+
+/* ---------- judgment review / templates / terms ---------- */
+
+{
+  const { buildHandReview, buildQuickTemplates, insertTerm, JUDGMENT_TERMS } = await import(
+    '../src/game/judgment.js'
+  );
+
+  const reviewPlayers = SEATS.map((position, seat) => ({
+    seat,
+    position,
+    isHero: seat === 3,
+    type: seat === 3 ? null : seat === 1 ? 'calling-station' : 'tight-weak',
+    stack: 100,
+    hole: seat === 3 ? ['As', 'Kh'] : ['2c', '3d'],
+    folded: seat !== 1,
+    allIn: false,
+    bet: 0,
+    committed: seat === 1 ? 9.5 : seat === 3 ? 6 : 0,
+    hasActed: true,
+    revealed: false,
+    handLabel: null,
+    lastAction: null,
+  }));
+
+  const reviewGame = {
+    handId: 'review-test',
+    config: { heroSeat: 'BTN', stackDepth: 100, opponentStyle: 'mix', tableSize: 6 },
+    heroSeat: 3,
+    players: reviewPlayers,
+    board: ['Kd', '7h', '2c', '9s'],
+    street: 'turn',
+    phase: 'hand-over',
+    handOverReason: 'fold',
+    winners: [{ seat: 1, position: 'HJ', amount: 17.5, hand: null, reason: 'fold' }],
+    showdown: [],
+    potFinal: 17.5,
+    log: [
+      { street: 'preflop', kind: 'info', text: '发牌：Hero 在 BTN，100bb 深度（6-max）' },
+      { street: 'preflop', kind: 'blind', text: 'SB 投入 0.5bb，BB 投入 1bb' },
+      { street: 'preflop', kind: 'action', seat: 0, position: 'UTG', text: 'UTG 弃牌' },
+      { street: 'preflop', kind: 'action', seat: 1, position: 'HJ', text: 'HJ 跟注 1bb' },
+      { street: 'preflop', kind: 'action', seat: 3, position: 'BTN', text: 'BTN(你) 加注到 2.5bb' },
+      { street: 'preflop', kind: 'action', seat: 4, position: 'SB', text: 'SB 弃牌' },
+      { street: 'preflop', kind: 'action', seat: 5, position: 'BB', text: 'BB 跟注 1.5bb' },
+      { street: 'preflop', kind: 'street', street: 'flop', text: '【翻牌】K♥ 7♦ 2♣' },
+      { street: 'flop', kind: 'action', seat: 3, position: 'BTN', text: 'BTN(你) 下注 3bb' },
+      { street: 'flop', kind: 'action', seat: 1, position: 'HJ', text: 'HJ 跟注 3bb' },
+      { street: 'turn', kind: 'street', street: 'turn', text: '【转牌】9♠' },
+      { street: 'turn', kind: 'action', seat: 3, position: 'BTN', text: 'BTN(你) 过牌' },
+      { street: 'turn', kind: 'action', seat: 1, position: 'HJ', text: 'HJ 下注 9bb' },
+      { street: 'turn', kind: 'action', seat: 3, position: 'BTN', text: 'BTN(你) 弃牌' },
+      { street: 'turn', kind: 'result', text: 'HJ 赢得底池 17.5bb（其余玩家弃牌）' },
+    ],
+    heroHistory: [
+      {
+        street: 'preflop',
+        type: 'raise',
+        amount: 2.5,
+        toCall: 1,
+        potBefore: 1.5,
+        strength: 60,
+        facingBet: true,
+        facingRaise: false,
+      },
+      {
+        street: 'flop',
+        type: 'bet',
+        amount: 3,
+        toCall: 0,
+        potBefore: 5,
+        strength: 70,
+        facingBet: false,
+        facingRaise: false,
+      },
+      {
+        street: 'turn',
+        type: 'fold',
+        amount: 0,
+        toCall: 9,
+        potBefore: 11,
+        strength: 70,
+        facingBet: true,
+        facingRaise: true,
+      },
+    ],
+  };
+
+  const recap = buildHandReview(reviewGame);
+  assert.deepEqual(recap.hole, ['As', 'Kh']);
+  assert.equal(recap.holeText, 'A♠K♥');
+  assert.equal(recap.position, 'BTN');
+  assert.equal(recap.stackDepth, 100);
+  assert.equal(recap.opponentType, 'calling-station');
+  assert.equal(recap.opponentName, '跟注站');
+  assert.deepEqual(recap.board, ['Kd', '7h', '2c', '9s']);
+  assert.equal(recap.boardText, 'K♦ 7♥ 2♣ 9♠');
+  assert.ok(recap.actionLine.includes('UTG 弃牌'));
+  assert.ok(recap.actionLine.includes('你加注到 2.5bb'));
+  assert.ok(recap.actionLine.includes('翻牌 K♥7♦2♣'));
+  assert.ok(recap.actionLine.includes('你弃牌'));
+  assert.ok(recap.actionLine.includes(' → '));
+  assert.ok(!recap.actionLine.includes('发牌'), 'info log excluded from action line');
+  assert.ok(!recap.actionLine.includes('投入'), 'blind log excluded from action line');
+  assert.ok(recap.result.includes('你已弃牌'));
+  assert.ok(recap.result.includes('17.5bb'));
+  const recapJson = JSON.stringify(recap);
+  for (const leak of ['方向', '参考', '更紧', '更宽', '维持当前', 'EV', '理由', '建议', '应该', '因为']) {
+    assert.ok(!recapJson.includes(leak), `review must not leak "${leak}"`);
+  }
+
+  const tpls = buildQuickTemplates(reviewGame);
+  assert.equal(tpls.length, 3);
+  const openTpl = tpls.find((t) => t.id === 'preflop-open');
+  assert.ok(openTpl, 'preflop raise produces open template');
+  assert.equal(openTpl.label, '翻前加注');
+  assert.equal(openTpl.text, '我在 BTN 用 A♠K♥ 加注开池，是因为……');
+  const foldTpl = tpls.find((t) => t.id.startsWith('post-fold'));
+  assert.ok(foldTpl, 'postflop fold produces fold template');
+  assert.equal(foldTpl.label, '翻后弃牌');
+  assert.equal(foldTpl.text, '面对跟注站的加注我弃牌，因为……');
+  const betTpl = tpls.find((t) => t.id.startsWith('post-bet'));
+  assert.ok(betTpl, 'postflop bet produces bet template');
+  assert.equal(betTpl.label, '翻后下注');
+  assert.equal(betTpl.text, '翻牌 我下注，是因为……');
+  for (const t of tpls) {
+    assert.ok(t.text.endsWith('……'), 'template leaves room for user to finish');
+    assert.equal(t.cursor, t.text.indexOf('……'), 'cursor sits at ellipsis');
+    for (const leak of ['方向', '更紧', '更宽', '维持当前', '建议', '应该']) {
+      assert.ok(!t.text.includes(leak), `template must not leak "${leak}"`);
+    }
+  }
+
+  const callGame = {
+    ...reviewGame,
+    handId: 'review-call',
+    heroSeat: 2,
+    config: { heroSeat: 'CO', stackDepth: 50, opponentStyle: 'mix', tableSize: 6 },
+    players: reviewPlayers.map((p) => ({
+      ...p,
+      isHero: p.seat === 2,
+      type: p.seat === 2 ? null : p.seat === 5 ? 'fish' : 'tight-weak',
+      hole: p.seat === 2 ? ['Qc', 'Qs'] : ['2c', '3d'],
+      committed: p.seat === 5 ? 4 : p.seat === 2 ? 3 : 0,
+    })),
+    board: [],
+    street: 'preflop',
+    heroHistory: [
+      {
+        street: 'preflop',
+        type: 'call',
+        amount: 3,
+        toCall: 3,
+        potBefore: 4,
+        strength: 65,
+        facingBet: true,
+        facingRaise: false,
+      },
+    ],
+  };
+  const callRecap = buildHandReview(callGame);
+  assert.equal(callRecap.position, 'CO');
+  assert.equal(callRecap.stackDepth, 50);
+  assert.equal(callRecap.opponentName, '疯鱼');
+  assert.equal(callRecap.boardText, '');
+  const callTpls = buildQuickTemplates(callGame);
+  assert.equal(callTpls.length, 3);
+  assert.equal(callTpls[0].id, 'preflop-call');
+  assert.equal(callTpls[0].text, '我在 CO 用 Q♣Q♠ 跟注，是因为……');
+  assert.ok(callTpls.some((t) => t.label === '对手类型' && t.text.includes('疯鱼')));
+
+  assert.deepEqual(JUDGMENT_TERMS, ['开池', '3-bet', '持续下注', '价值下注', '诈唬', '弃牌率', '范围']);
+  assert.deepEqual(insertTerm('', 0, 0, '开池'), { text: '开池', cursor: 2 });
+  const insEnd = insertTerm('翻前我加注', 5, 5, '范围');
+  assert.equal(insEnd.text, '翻前我加注 范围');
+  assert.equal(insEnd.cursor, insEnd.text.length);
+  const insEllipsis = insertTerm('因为……', 2, 2, '弃牌率');
+  assert.equal(insEllipsis.text, '因为 弃牌率……');
+  assert.equal(insEllipsis.cursor, '因为 弃牌率'.length);
+  const insReplace = insertTerm('我 下注 是因为', 2, 4, '持续下注');
+  assert.equal(insReplace.text, '我 持续下注 是因为');
+  assert.equal(insReplace.cursor, '我 持续下注'.length);
+
+  let live = createHand({ heroSeat: 'BTN', stackDepth: 100, opponentStyle: 'mix' });
+  let liveGuard = 0;
+  while (live.phase === 'betting' && liveGuard < 500) {
+    liveGuard++;
+    if (live.actor === live.heroSeat) live = heroAct(live, { type: 'fold' });
+    else live = stepAuto(live);
+  }
+  assert.equal(live.phase, 'hand-over');
+  const liveRecap = buildHandReview(live);
+  assert.ok(liveRecap.actionLine.includes('你弃牌'));
+  assert.ok(liveRecap.actionLine.includes(' → '));
+  assert.ok(liveRecap.holeText.length >= 4);
+  assert.ok(liveRecap.result.length > 5);
+  const liveTpls = buildQuickTemplates(live);
+  assert.equal(liveTpls.length, 3);
+  assert.ok(liveTpls.some((t) => t.id === 'preflop-fold'));
+  console.log('OK judgment review / templates / terms checks');
+}
