@@ -291,6 +291,119 @@ export const EXPLOIT_FREQ_ADJ = {
   'standard-balance': 0,
 };
 
+/* ---------- 对手对策卡（5 类对手） ---------- */
+
+export const COUNTER_CARD_ROLES = {
+  weak: '弱对手（4 类鱼）',
+  strong: '强对手（pro）',
+};
+
+export const OPPONENT_COUNTER_CARDS = {
+  'calling-station': {
+    id: 'calling-station',
+    name: '跟注站',
+    role: 'weak',
+    roleLabel: COUNTER_CARD_ROLES.weak,
+    color: '#f59e0b',
+    coreFeature: '跟注意愿极高、几乎不弃牌，中等牌力也能跟到底。',
+    preflop: '收紧开池，以价值加注为主；少用弱牌偷池，别把他拖进多人底池。',
+    postflop: '价值变薄、诈唬砍半：强牌加大价值注，弱牌直接放弃，不做纯诈唬。',
+    deepStack: '大底池只给强牌：200bb 深度用中等牌力过牌/跟注控制底池，不主动滚大。',
+    mantra: '价值变薄、诈唬砍半、大池只给强牌',
+    points: [
+      '价值变薄：中等偏强也能下注收价值',
+      '诈唬砍半：弃牌率极低，空气牌不开火',
+      '大底池只给强牌：深筹码别用中等牌滚大',
+      '少慢打：让他用弱牌跟注付钱',
+    ],
+    disclaimer: DISCLAIMER,
+  },
+  fish: {
+    id: 'fish',
+    name: '疯鱼',
+    role: 'weak',
+    roleLabel: COUNTER_CARD_ROLES.weak,
+    color: '#ef4444',
+    coreFeature: '入池极宽、加注与诈唬都很凶，行动多但范围偏弱。',
+    preflop: '收紧入池、少用中等牌缠斗；用强牌加注隔离，别用弱牌跟他的加注。',
+    postflop: '少诈唬、让他打：用中等以上牌力过牌-跟注抓他的下注，只跟强牌进大底池。',
+    deepStack: '深筹码更克制：不与他用中等牌打大底池，等强牌再反击。',
+    mantra: '少诈唬、让他打、你只跟强牌',
+    points: [
+      '少诈唬：他不怕诈唬，纯诈唬无效',
+      '让他打：中等以上牌力多过牌诱导他开火',
+      '只跟强牌进大底池：抓诈唬要有摊牌价值',
+      '用强牌加注隔离，别用弱牌硬碰',
+    ],
+    disclaimer: DISCLAIMER,
+  },
+  'loose-passive': {
+    id: 'loose-passive',
+    name: '松被动',
+    role: 'weak',
+    roleLabel: COUNTER_CARD_ROLES.weak,
+    color: '#38bdf8',
+    coreFeature: '入池多但以跟注为主、很少主动加注，被动挨打型。',
+    preflop: '主动加注施压、收紧被动跟注；有位置多开池偷盲，少用弱牌跟注入池。',
+    postflop: '主动下注施压、薄价值、少慢打：他很少反击，持续下注与中等牌价值下注都能收钱。',
+    deepStack: '深筹码也别慢打：价值牌主动建池，但中等牌力控制底池、避免被反超。',
+    mantra: '主动下注施压、薄价值、少慢打',
+    points: [
+      '主动下注施压：他很少加注反击',
+      '薄价值：中等牌也可以下注拿价值',
+      '少慢打：强牌尽早下注建池',
+      '减少被动跟注：能用加注就别只跟',
+    ],
+    disclaimer: DISCLAIMER,
+  },
+  'tight-weak': {
+    id: 'tight-weak',
+    name: '紧弱',
+    role: 'weak',
+    roleLabel: COUNTER_CARD_ROLES.weak,
+    color: '#a78bfa',
+    coreFeature: '入池很窄、面对压力容易弃牌，但一旦加注往往牌力真实。',
+    preflop: '多偷盲：后位用宽范围开池偷盲；面对他的加注要尊重，弱牌直接弃。',
+    postflop: '多 c-bet：用较小尺度持续下注施压；被加注就尊重并收紧，别硬撑。',
+    deepStack: '深筹码先控池：偷池仍有效，但大底池面对他的反击只留强牌。',
+    mantra: '多偷盲、多 c-bet、被加注尊重',
+    points: [
+      '多偷盲：弃牌率高，后位宽范围开池',
+      '多 c-bet：小尺度持续下注施压',
+      '被加注尊重：他加注通常牌力真实',
+      '少跟他的下注：多用主动加注',
+    ],
+    disclaimer: DISCLAIMER,
+  },
+  pro: {
+    id: 'pro',
+    name: '职业玩家',
+    role: 'strong',
+    roleLabel: COUNTER_CARD_ROLES.strong,
+    color: '#22c55e',
+    coreFeature: '范围平衡、防守纪律强，会针对你的偏离反制。',
+    preflop: '按 GTO 基线开池与防守；不盲目放宽，不用弱牌做超额 3-bet。',
+    postflop: '按 GTO 基线打、别偏离：维持标准尺度与混合频率，少做超额诈唬，他防守很平衡。',
+    deepStack: '深筹码保持基线：不主动用中等牌打大底池，大底池只带强牌与坚果优势。',
+    mantra: '按 GTO 基线打、别偏离、他防守很平衡',
+    points: [
+      '按 GTO 基线打：标准范围、标准尺度',
+      '别偏离：他防守很平衡，少做超额诈唬',
+      '混合打法是常态：不追求每手极端',
+      '深筹码大底池只用强牌与坚果优势',
+    ],
+    disclaimer: DISCLAIMER,
+  },
+};
+
+export const COUNTER_CARD_IDS = Object.keys(OPPONENT_COUNTER_CARDS);
+
+export const COUNTER_CARD_LIST = COUNTER_CARD_IDS.map((id) => OPPONENT_COUNTER_CARDS[id]);
+
+export function getCounterCard(type) {
+  return OPPONENT_COUNTER_CARDS[type] || null;
+}
+
 export const DEPTH_DIRECTIONS = { 50: 'tighter', 100: 'standard', 200: 'cautious' };
 
 export const DEPTH_TEXT = { tighter: '更紧', standard: '标准', cautious: '谨慎' };

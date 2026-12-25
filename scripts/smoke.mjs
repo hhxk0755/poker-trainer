@@ -1180,3 +1180,134 @@ assert.equal(
   assert.ok(liveTpls.some((t) => t.id === 'preflop-fold'));
   console.log('OK judgment review / templates / terms checks');
 }
+
+/* ---------- opponent counter cards / six-layer review ---------- */
+
+{
+  const {
+    OPPONENT_COUNTER_CARDS,
+    COUNTER_CARD_IDS,
+    COUNTER_CARD_LIST,
+    getCounterCard,
+  } = await import('../src/game/reference.js');
+  const { buildReviewLayers, REVIEW_LAYER_DEFS, EV_CAUSES } = await import('../src/game/review.js');
+  const { pickReviewHands } = await import('../src/storage/rounds.js');
+
+  const cardIds = ['calling-station', 'fish', 'loose-passive', 'tight-weak', 'pro'];
+  assert.equal(COUNTER_CARD_IDS.length, 5);
+  assert.equal(COUNTER_CARD_LIST.length, 5);
+  assert.deepEqual([...COUNTER_CARD_IDS].sort(), [...cardIds].sort());
+  for (const id of cardIds) {
+    const card = OPPONENT_COUNTER_CARDS[id];
+    assert.ok(card && card.name && card.coreFeature && card.preflop && card.postflop && card.deepStack);
+    assert.ok(card.mantra && Array.isArray(card.points) && card.points.length >= 3 && card.points.length <= 4);
+    assert.equal(card.disclaimer, DISCLAIMER);
+    assert.equal(getCounterCard(id), card);
+  }
+  assert.equal(OPPONENT_COUNTER_CARDS.pro.role, 'strong');
+  assert.equal(OPPONENT_COUNTER_CARDS['calling-station'].role, 'weak');
+  assert.equal(getCounterCard('unknown'), null);
+
+  const fbCounter = buildFeedback(
+    synthGame({
+      heroSeat: 0,
+      heroHistory: [
+        { street: 'preflop', type: 'raise', amount: 2.5, toCall: 1, potBefore: 1.5, strength: 30, facingBet: true, facingRaise: false },
+      ],
+    }),
+    'counter test',
+  );
+  assert.equal(fbCounter.counterCard.id, 'calling-station');
+  assert.equal(fbCounter.mainOpponent.counterCard, fbCounter.counterCard);
+  assert.equal(fbCounter.counterCard.mantra, '价值变薄、诈唬砍半、大池只给强牌');
+
+  assert.equal(REVIEW_LAYER_DEFS.length, 6);
+  assert.deepEqual(
+    REVIEW_LAYER_DEFS.map((d) => d.title),
+    ['场景还原', '主决策点', 'EV 归因', '对手角色对策', '基线 vs 剥削', '可执行修正'],
+  );
+  assert.deepEqual(EV_CAUSES, ['范围', '尺度', '频率']);
+
+  const weakReview = buildReviewLayers({
+    id: 'rv-weak',
+    tableSize: 6,
+    position: 'UTG',
+    stackDepth: 200,
+    potFinal: 80,
+    opponentType: 'calling-station',
+    tag: '翻前放宽',
+    heroCards: ['As', 'Kd'],
+    heroHistory: [
+      { street: 'preflop', type: 'raise', amount: 2.5, strength: 30, facingBet: true, facingRaise: false },
+    ],
+    directionLine: '你这手应该是【更紧】的方向',
+    reason: '测试理由',
+  });
+  assert.equal(weakReview.layers.length, 6);
+  assert.equal(weakReview.scene.tableSizeText, '6-max');
+  assert.ok(weakReview.scene.rows.find((r) => r.label === 'SPR').value.includes('推算'));
+  assert.equal(weakReview.decision.streetText, '翻前');
+  assert.ok(weakReview.decision.actionText.includes('加注 2.5bb'));
+  assert.equal(weakReview.evCause.cause, '范围');
+  assert.equal(weakReview.counter.name, '跟注站');
+  assert.equal(weakReview.counter.role, 'weak');
+  assert.equal(weakReview.baseline.opponentClass, 'weak');
+  assert.ok(weakReview.baseline.opponentClassText.includes('对弱对手'));
+  assert.ok(weakReview.baseline.exploitBadge.includes('剥削偏离，非 GTO 基线'));
+  assert.ok(weakReview.baseline.gtoDirection.includes(DISCLAIMER));
+  assert.equal(weakReview.fix.tag, '翻前放宽');
+  assert.ok(weakReview.fix.nextRule.includes('开池'));
+  assert.ok(weakReview.fix.summary.includes('主要负 EV 来源'));
+  assert.equal(weakReview.counter.origin, 'supplement');
+  assert.equal(weakReview.scene.origin, 'record');
+
+  const proReview = buildReviewLayers({
+    id: 'rv-pro',
+    position: 'BTN',
+    opponentType: 'pro',
+    direction: '维持当前',
+    heroHistory: [],
+  });
+  assert.equal(proReview.counter.role, 'strong');
+  assert.equal(proReview.baseline.opponentClass, 'strong');
+  assert.ok(proReview.baseline.opponentClassText.includes('对强对手'));
+  assert.ok(proReview.baseline.exploitDirection.includes('GTO 基线'));
+  assert.equal(proReview.baseline.exploitBadge, '剥削偏离，非 GTO 基线');
+  assert.equal(proReview.decision.available, false);
+
+  const fishReview = buildReviewLayers({
+    id: 'rv-fish',
+    position: 'BTN',
+    opponentType: 'fish',
+    heroHistory: [],
+  });
+  assert.equal(fishReview.baseline.opponentClass, 'weak');
+  assert.ok(fishReview.baseline.exploitNote.includes('剥削偏离，非 GTO 基线'));
+
+  const picked = pickReviewHands(
+    [
+      {
+        id: 'rvh',
+        timestamp: '2026-12-08T10:00:00.000Z',
+        tag: 'bluff 失控',
+        evSign: '-',
+        evEstimate: -3,
+        evResult: -2,
+        opponentType: 'fish',
+        position: 'BTN',
+        heroHistory: [{ street: 'flop', type: 'bet', amount: 3, strength: 30 }],
+        actions: ['翻前 BB 跟注', '翻牌 BTN 下注 3bb'],
+        directionLine: '你这手应该是【更紧】的方向',
+        reason: '测试理由',
+      },
+    ],
+    3,
+  );
+  assert.equal(picked.length, 1);
+  assert.ok(picked[0].whatDone.includes('翻牌 下注 3bb'));
+  assert.equal(picked[0].review.layers.length, 6);
+  assert.equal(picked[0].layers.length, 6);
+  assert.equal(picked[0].review.scene.actionLine, '翻前 BB 跟注 → 翻牌 BTN 下注 3bb');
+
+  console.log('OK counter cards / six-layer review checks');
+}

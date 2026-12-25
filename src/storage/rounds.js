@@ -1,4 +1,5 @@
 import { DISCLAIMER, EV_NOTE, OPPONENT_DEFAULTS, TAG_PRIORITY } from '../game/reference.js';
+import { buildReviewLayers } from '../game/review.js';
 import { aggregateHands, NO_TAG } from './stats.js';
 import { isMistakeHand, mistakeLoss } from './mistakes.js';
 
@@ -278,23 +279,28 @@ export function pickReviewHands(hands = [], limit = 3) {
       return byTimeAsc(a.hand, b.hand);
     })
     .slice(0, limit)
-    .map(({ hand: h, loss, wonButWrong }) => ({
-      id: h.id || null,
-      timestamp: h.timestamp || '',
-      cards: Array.isArray(h.heroCards) ? h.heroCards.slice() : [],
-      position: h.position || '',
-      opponentType: h.opponentType || null,
-      opponentName: opponentName(h.opponentType) || '未知对手',
-      tag: h.tag || null,
-      whatDone: summarizeHeroHistory(h.heroHistory) || '无行动线记录',
-      shouldDo: h.directionLine || DIRECTION_DEFAULT[h.direction] || '—',
-      reason: h.reason || '—',
-      evEstimate: typeof h.evEstimate === 'number' && Number.isFinite(h.evEstimate) ? h.evEstimate : null,
-      evResult: typeof h.evResult === 'number' && Number.isFinite(h.evResult) ? h.evResult : null,
-      evSign: h.evSign || null,
-      loss,
-      wonButWrong,
-    }));
+    .map(({ hand: h, loss, wonButWrong }) => {
+      const review = buildReviewLayers(h);
+      return {
+        id: h.id || null,
+        timestamp: h.timestamp || '',
+        cards: Array.isArray(h.heroCards) ? h.heroCards.slice() : [],
+        position: h.position || '',
+        opponentType: h.opponentType || null,
+        opponentName: opponentName(h.opponentType) || '未知对手',
+        tag: h.tag || null,
+        whatDone: summarizeHeroHistory(h.heroHistory) || '无行动线记录',
+        shouldDo: h.directionLine || DIRECTION_DEFAULT[h.direction] || '—',
+        reason: h.reason || '—',
+        evEstimate: typeof h.evEstimate === 'number' && Number.isFinite(h.evEstimate) ? h.evEstimate : null,
+        evResult: typeof h.evResult === 'number' && Number.isFinite(h.evResult) ? h.evResult : null,
+        evSign: h.evSign || null,
+        loss,
+        wonButWrong,
+        review,
+        layers: review ? review.layers : [],
+      };
+    });
 }
 
 /* ---------- 与上一轮对比 ---------- */

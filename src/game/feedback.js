@@ -20,6 +20,7 @@ import {
   getPositionDirection,
   getOpponentParams,
   getTableSizeAdjust,
+  getCounterCard,
   normalizeTableSize,
   isEarlyPosition,
 } from './reference.js';
@@ -208,6 +209,7 @@ export function buildFeedback(game, judgment) {
   const oppParams =
     getOpponentParams(mainOpp.type, tableSize) || OPPONENT_DEFAULTS['calling-station'];
   const oppName = oppParams.name;
+  const counterCard = getCounterCard(mainOpp.type) || getCounterCard('calling-station');
 
   const hh = game.heroHistory || [];
   const firstPre = hh.find((x) => x.street === 'preflop') || null;
@@ -543,7 +545,9 @@ export function buildFeedback(game, judgment) {
       fold: oppParams.fold,
       bluff: oppParams.bluff,
       cbet: oppParams.cbet,
+      counterCard,
     },
+    counterCard,
     positionDir: posDir,
     positionDirInfo: preDirInfo,
     depthDir,

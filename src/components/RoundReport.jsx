@@ -1,4 +1,5 @@
 import { Card } from './Card.jsx';
+import { ReviewLayers } from './ReviewLayers.jsx';
 import { EV_NOTE } from '../game/reference.js';
 
 function fmtEvBb(value) {
@@ -84,28 +85,7 @@ export function RoundReport({ report }) {
                     {item.wonButWrong && <span className="round-won-wrong">赢了但打错</span>}
                   </div>
                 </div>
-                <div className="round-review-line">
-                  <span className="round-review-label">做了什么</span>
-                  <span className="round-review-text">{item.whatDone}</span>
-                </div>
-                <div className="round-review-line">
-                  <span className="round-review-label">该怎么做</span>
-                  <span className="round-review-text round-should">{item.shouldDo}</span>
-                </div>
-                <div className="round-review-line">
-                  <span className="round-review-label">理由</span>
-                  <span className="round-review-text">{item.reason}</span>
-                </div>
-                <div className="round-review-line">
-                  <span className="round-review-label">EV 估算</span>
-                  <span className="round-review-ev-inline">
-                    <b className={item.loss > 0 ? 'neg' : 'pos'}>{fmtEvBb(item.evEstimate)}</b>
-                    <span>
-                      实际结果 {fmtResultBb(item.evResult)}
-                      {item.wonButWrong ? ' · 赢了但打错' : ''}
-                    </span>
-                  </span>
-                </div>
+                <ReviewLayers layers={item.review} compact />
               </article>
             ))}
           </div>

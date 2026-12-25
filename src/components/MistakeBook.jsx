@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Card } from './Card.jsx';
-import { EV_NOTE, OPPONENT_DEFAULTS, getTagDefinition } from '../game/reference.js';
+import { ReviewLayers } from './ReviewLayers.jsx';
+import { OPPONENT_DEFAULTS } from '../game/reference.js';
+import { buildReviewLayers } from '../game/review.js';
 import { NO_TAG } from '../storage/stats.js';
 import {
   MISTAKE_SORT_OPTIONS,
@@ -10,9 +12,6 @@ import {
   summarizeMistakes,
   summarizeMistakesByTag,
 } from '../storage/mistakes.js';
-
-const STREET_CN = { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' };
-const ACTION_CN = { fold: '弃牌', check: '过牌', call: '跟注', bet: '下注', raise: '加注' };
 
 function fmtEvBb(value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
@@ -26,13 +25,6 @@ function fmtLossBb(value) {
   return loss > 0 ? `-${loss.toFixed(1)}bb` : '0.0bb';
 }
 
-function fmtResultBb(value) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-  const v = Math.round(value * 100) / 100;
-  const sign = v > 0 ? '+' : v < 0 ? '-' : '';
-  return `${sign}${String(Math.abs(v))}bb`;
-}
-
 function fmtTime(timestamp) {
   if (!timestamp) return '—';
   const text = String(timestamp);
@@ -42,30 +34,6 @@ function fmtTime(timestamp) {
 function opponentLabel(type) {
   if (!type) return '未知';
   return OPPONENT_DEFAULTS[type]?.name || type;
-}
-
-function historySummary(heroHistory) {
-  return (heroHistory || [])
-    .map((act) => {
-      const parts = [STREET_CN[act.street] || act.street || '', ACTION_CN[act.type] || act.type || ''];
-      if (
-        typeof act.amount === 'number' &&
-        act.amount > 0 &&
-        (act.type === 'bet' || act.type === 'raise' || act.type === 'call')
-      ) {
-        parts.push(`${Math.round(act.amount * 100) / 100}bb`);
-      }
-      return parts.filter(Boolean).join(' ');
-    })
-    .filter(Boolean);
-}
-
-function actionLines(hand) {
-  const actions = Array.isArray(hand.actions) ? hand.actions.filter(Boolean) : [];
-  if (actions.length) return { source: '行动线', lines: actions };
-  const history = historySummary(hand.heroHistory);
-  if (history.length) return { source: 'Hero 行动摘要', lines: history };
-  return { source: '', lines: [] };
 }
 
 function MistakeRow({ hand, onOpen, onToggleCorrected, selected }) {
@@ -129,15 +97,12 @@ function MistakeRow({ hand, onOpen, onToggleCorrected, selected }) {
 function MistakeReviewCard({ hand, onClose, onToggleCorrected }) {
   const corrected = isCorrected(hand);
   const cards = Array.isArray(hand.heroCards) ? hand.heroCards : [];
-  const { source, lines } = actionLines(hand);
-  const rule = hand.tagInfo?.rule || getTagDefinition(hand.tag)?.rule || '';
-  const evText = fmtEvBb(hand.evEstimate);
-  const resultText = fmtResultBb(hand.evResult);
+  const layers = buildReviewLayers(hand);
 
   return (
     <div className="modal-backdrop">
       <div className="modal-card mistake-card" role="dialog" aria-modal="true" aria-label="错题复盘">
-        <div className="modal-kicker">错题复盘 · 负 EV</div>
+        <div className="modal-kicker">错题复盘 · 六层复盘框架</div>
 
         <div className="mb-review-head">
           <div className="mb-cards">
@@ -157,54 +122,11 @@ function MistakeReviewCard({ hand, onClose, onToggleCorrected }) {
           </div>
         </div>
 
-        <div className="fb-block fb-plain">
-          <div className="fb-label">
-            当时做了什么
-            {source && <span className="mb-source">{source}</span>}
-          </div>
-          {lines.length ? (
-            <ol className="mb-action-list">
-              {lines.map((line, i) => (
-                <li key={`${i}-${line}`}>{line}</li>
-              ))}
-            </ol>
-          ) : (
-            <div className="fb-text mb-muted">无行动线记录</div>
-          )}
-        </div>
-
-        <div className="fb-block fb-direction">
-          <div className="fb-label">该怎么做</div>
-          <div className="fb-direction-line">{hand.directionLine || '—'}</div>
-          {hand.reason && <div className="fb-text mb-reason">{hand.reason}</div>}
-        </div>
-
-        <div className="fb-block fb-ev fb-ev-neg">
-          <div className="fb-ev-head">
-            <span className="fb-label">EV 估算</span>
-            <span className="fb-ev-badge neg">负 EV</span>
-          </div>
-          <div className="fb-ev-main">
-            <span className="fb-ev-estimate neg">{evText}</span>
-            <span className="fb-ev-result">实际结果 {resultText}</span>
-          </div>
-          <div className="fb-ev-compare">
-            决策 EV vs 实际结果：{evText} vs {resultText}
-          </div>
-          <div className="fb-ev-note">{EV_NOTE}</div>
-        </div>
-
-        <div className={`fb-tag ${hand.tag ? 'has-tag' : 'no-tag'}`}>
-          <div>
-            <span className="fb-label">错误标签</span>
-            {rule && <div className="fb-tag-rule">{rule}</div>}
-          </div>
-          <span className="fb-tag-value">{hand.tag || NO_TAG}</span>
-        </div>
+        <ReviewLayers layers={layers} />
 
         {hand.userJudgment && (
           <div className="fb-block fb-plain">
-            <div className="fb-label">你的判断</div>
+            <div className="fb-label">原始记录 · 你的判断</div>
             <div className="fb-judgment">“{hand.userJudgment}”</div>
           </div>
         )}

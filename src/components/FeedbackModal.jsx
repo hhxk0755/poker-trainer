@@ -8,6 +8,7 @@ function fmtEv(value) {
 export function FeedbackModal({ feedback, judgment, onNext, onClose }) {
   const fb = feedback;
   const adj = fb.tableSizeAdjust;
+  const counter = fb.counterCard || fb.mainOpponent?.counterCard || null;
   const posDirLabel = POSITION_DIR_TEXT[fb.positionDir] || fb.positionDir;
   const ev = fb.ev;
   const evTone = ev
@@ -52,6 +53,22 @@ export function FeedbackModal({ feedback, judgment, onNext, onClose }) {
           <div className="fb-label">理由</div>
           <div className="fb-text">{fb.reason}</div>
         </div>
+
+        {counter && (
+          <div className="fb-block fb-counter">
+            <div className="fb-counter-head">
+              <span className="fb-label">对手对策卡 · {counter.name}</span>
+              <span className={`fb-counter-role ${counter.role}`}>{counter.roleLabel}</span>
+            </div>
+            <div className="fb-counter-mantra">{counter.mantra}</div>
+            <ul className="fb-counter-points">
+              {counter.points.map((point) => (
+                <li key={point}>{point}</li>
+              ))}
+            </ul>
+            <div className="fb-counter-note">补充参考（非本手记录） · {counter.disclaimer}</div>
+          </div>
+        )}
 
         <div className="fb-block">
           <div className="fb-label">频率</div>

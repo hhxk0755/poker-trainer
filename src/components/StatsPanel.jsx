@@ -7,6 +7,7 @@ import { handsToCSV, handsToJSON, downloadText } from '../storage/export.js';
 import { EV_NOTE } from '../game/reference.js';
 import { MistakeBook } from './MistakeBook.jsx';
 import { RoundReport } from './RoundReport.jsx';
+import { CounterCards } from './CounterCards.jsx';
 
 function fmtEv(value) {
   const v = Math.round(value * 10) / 10;
@@ -138,12 +139,25 @@ export function StatsPanel({ onBack }) {
         >
           轮次{completedRounds.length > 0 ? ` · ${completedRounds.length}` : ''}
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'cards'}
+          className={`stats-tab ${tab === 'cards' ? 'active' : ''}`}
+          onClick={() => setTab('cards')}
+        >
+          对策卡
+        </button>
       </div>
 
-      {status === 'loading' && <div className="stats-state">正在读取本地存档…</div>}
-      {status === 'error' && (
+      {tab !== 'cards' && status === 'loading' && (
+        <div className="stats-state">正在读取本地存档…</div>
+      )}
+      {tab !== 'cards' && status === 'error' && (
         <div className="stats-state">无法读取本地 IndexedDB（可能处于隐私模式）。数据不会上传到服务器。</div>
       )}
+
+      {tab === 'cards' && <CounterCards />}
 
       {status === 'ready' && tab === 'stats' && (
         <>
