@@ -1,12 +1,16 @@
+import { useMemo } from 'react';
 import { POSITION_DIR_TEXT } from '../game/reference.js';
+import { buildReviewLayers } from '../game/review.js';
+import { ReviewLayers } from './ReviewLayers.jsx';
 
 function fmtEv(value) {
   const sign = value >= 0 ? '+' : '-';
   return `${sign}${Math.abs(value).toFixed(1)}`;
 }
 
-export function FeedbackModal({ feedback, judgment, onNext, onClose }) {
+export function FeedbackModal({ feedback, judgment, record, onNext, onClose }) {
   const fb = feedback;
+  const layers = useMemo(() => (record ? buildReviewLayers(record) : null), [record]);
   const adj = fb.tableSizeAdjust;
   const counter = fb.counterCard || fb.mainOpponent?.counterCard || null;
   const posDirLabel = POSITION_DIR_TEXT[fb.positionDir] || fb.positionDir;
@@ -30,7 +34,11 @@ export function FeedbackModal({ feedback, judgment, onNext, onClose }) {
 
         <div className="fb-block fb-plain">
           <div className="fb-label">你的判断</div>
-          <div className="fb-judgment">“{judgment}”</div>
+          {judgment ? (
+            <div className="fb-judgment">“{judgment}”</div>
+          ) : (
+            <div className="fb-judgment fb-judgment-empty">（未写判断，已按实际动作自动评估）</div>
+          )}
         </div>
 
         <div className="fb-block fb-direction">
@@ -123,6 +131,13 @@ export function FeedbackModal({ feedback, judgment, onNext, onClose }) {
           </div>
           <span className="fb-tag-value">{fb.tag ? fb.tag : '本手无标签'}</span>
         </div>
+
+        {layers && (
+          <div className="fb-review">
+            <div className="fb-label fb-review-title">六层复盘 · 方向 / EV 归因 / 修正</div>
+            <ReviewLayers layers={layers} />
+          </div>
+        )}
 
         <div className="fb-actions">
           <button className="btn btn-ghost" onClick={onClose}>

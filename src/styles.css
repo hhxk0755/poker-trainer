@@ -177,6 +177,38 @@ textarea {
   pointer-events: none;
 }
 
+.result-bar {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  z-index: 5;
+  max-width: 88%;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(4, 16, 12, 0.92);
+  border: 1px solid rgba(242, 193, 78, 0.6);
+  color: #ffe6a3;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.35;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  animation: result-bar-in 0.24s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes result-bar-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
 @keyframes bubble-in {
   from {
     opacity: 0;
@@ -1052,6 +1084,15 @@ textarea {
   color: #e08c8c;
 }
 
+.judge-warn-optional {
+  color: #9db8ac;
+}
+
+.judge-skip-btn {
+  min-height: 42px;
+  font-size: 14px;
+}
+
 /* ---------- judgment recap / templates / terms ---------- */
 
 .judge-card {
@@ -1294,6 +1335,23 @@ textarea {
   word-break: break-word;
 }
 
+.fb-judgment-empty {
+  font-style: normal;
+  color: #8fb0a3;
+}
+
+.fb-review {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.fb-review-title {
+  color: #f2c14e;
+  margin: 0;
+}
+
 .fb-tag {
   display: flex;
   align-items: center;
@@ -1447,6 +1505,12 @@ textarea {
   .action-bar {
     padding-top: 6px;
     gap: 6px;
+  }
+
+  .result-bar {
+    top: 20%;
+    font-size: 12px;
+    padding: 5px 12px;
   }
 
   .log {

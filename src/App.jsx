@@ -47,6 +47,7 @@ export default function App() {
   const [modal, setModal] = useState('none');
   const [judgment, setJudgment] = useState('');
   const [feedback, setFeedback] = useState(null);
+  const [handRecord, setHandRecord] = useState(null);
   const [bubble, setBubble] = useState(null);
   const [muted, setMutedState] = useState(() => {
     try {
@@ -60,6 +61,8 @@ export default function App() {
   const [reportShownIndex, setReportShownIndex] = useState(null);
   const [assessing, setAssessing] = useState(false);
   const pendingSaveRef = useRef(Promise.resolve());
+  const autoSavedHandRef = useRef(null);
+  const handRoundIndexRef = useRef(null);
 
   useEffect(() => {
     let alive = true;
@@ -105,6 +108,8 @@ export default function App() {
     setRoundReport(null);
     setJudgment('');
     setFeedback(null);
+    setHandRecord(null);
+    handRoundIndexRef.current = null;
   };
 
   const phase = game?.phase;
@@ -163,10 +168,39 @@ export default function App() {
   }, [game]);
 
   useEffect(() => {
-    if (phase === 'hand-over') {
-      setModal('judge');
-      if (game && game.heroSeat != null) sfxWin();
-    }
+    if (phase !== 'hand-over' || !game) return;
+    if (game.heroSeat != null) sfxWin();
+    if (autoSavedHandRef.current === handId) return;
+    autoSavedHandRef.current = handId;
+
+    const fb = buildFeedback(game, '');
+    const handRoundIndex = round.roundIndex;
+    handRoundIndexRef.current = handRoundIndex;
+    const record = buildHandRecord(game, '', fb, handRoundIndex);
+    setFeedback(fb);
+    setHandRecord(record);
+    setRound((r) => {
+      if (r.roundIndex !== handRoundIndex) return r;
+      const nextCount = Math.min(ROUND_SIZE, r.count + 1);
+      return { ...r, count: nextCount, closed: nextCount >= ROUND_SIZE };
+    });
+    pendingSaveRef.current = pendingSaveRef.current
+      .catch(() => {})
+      .then(() => saveHand(record))
+      .then(async () => {
+        const hands = await getAllHands();
+        const rs = getRoundState(hands);
+        const saved = rs.rounds.find((x) => x.index === handRoundIndex);
+        if (!saved) return;
+        setRound((r) =>
+          r.roundIndex === handRoundIndex
+            ? { ...r, count: saved.count, closed: saved.closed, ready: true }
+            : r,
+        );
+      })
+      .catch((err) => {
+        console.warn('手牌存档失败', err);
+      });
   }, [phase, handId]);
 
   const onAction = (action) => {
@@ -185,35 +219,44 @@ export default function App() {
     }
   };
 
+  const onOpenReview = () => {
+    if (!game || phase !== 'hand-over') return;
+    if (!feedback) setFeedback(buildFeedback(game, judgment || ''));
+    setModal('judge');
+  };
+
   const onSubmitJudgment = (text) => {
-    const clean = text.trim();
-    if (!clean || !game) return;
+    if (!game) return;
+    const clean = (text || '').trim();
+    if (!clean) {
+      setModal('feedback');
+      return;
+    }
     setJudgment(clean);
     const fb = buildFeedback(game, clean);
     setFeedback(fb);
     setModal('feedback');
-    const handRoundIndex = round.roundIndex;
-    const record = buildHandRecord(game, clean, fb, handRoundIndex);
-    setRound((r) => {
-      if (r.roundIndex !== handRoundIndex) return r;
-      const nextCount = Math.min(ROUND_SIZE, r.count + 1);
-      return { ...r, count: nextCount, closed: nextCount >= ROUND_SIZE };
-    });
-    pendingSaveRef.current = saveHand(record)
-      .then(async () => {
-        const hands = await getAllHands();
-        const rs = getRoundState(hands);
-        const saved = rs.rounds.find((x) => x.index === handRoundIndex);
-        if (!saved) return;
-        setRound((r) =>
-          r.roundIndex === handRoundIndex
-            ? { ...r, count: saved.count, closed: saved.closed, ready: true }
-            : r,
-        );
-      })
+
+    const handRoundIndex = handRoundIndexRef.current ?? round.roundIndex;
+    const fresh = buildHandRecord(game, clean, fb, handRoundIndex);
+    const prev = handRecord;
+    const record =
+      prev && prev.id === fresh.id
+        ? { ...fresh, timestamp: prev.timestamp, month: prev.month }
+        : fresh;
+    setHandRecord(record);
+    pendingSaveRef.current = pendingSaveRef.current
+      .catch(() => {})
+      .then(() => saveHand(record))
       .catch((err) => {
         console.warn('手牌存档失败', err);
       });
+  };
+
+  const onSkipJudgment = () => {
+    if (!game) return;
+    if (!feedback) setFeedback(buildFeedback(game, judgment || ''));
+    setModal('feedback');
   };
 
   const handleNextHand = () => {
@@ -225,10 +268,6 @@ export default function App() {
   };
 
   const onFeedbackClose = () => {
-    if (round.closed && reportShownIndex !== round.roundIndex) {
-      openRoundReport(round.roundIndex);
-      return;
-    }
     setModal('none');
   };
 
@@ -252,6 +291,7 @@ export default function App() {
       setModal('none');
       setJudgment('');
       setFeedback(null);
+      setHandRecord(null);
     } catch (err) {
       console.warn('提前评估失败', err);
     } finally {
@@ -382,7 +422,7 @@ export default function App() {
         heroTurn={heroTurn}
         onAction={onAction}
         onNext={handleNextHand}
-        onReopen={() => setModal(feedback ? 'feedback' : 'judge')}
+        onReopen={onOpenReview}
       />
 
       {modal === 'judge' && (
@@ -391,13 +431,15 @@ export default function App() {
           game={game}
           initialText={judgment}
           onSubmit={onSubmitJudgment}
-          onAbandon={() => startHand(config)}
+          onSkip={onSkipJudgment}
+          onClose={() => setModal('none')}
         />
       )}
       {modal === 'feedback' && feedback && (
         <FeedbackModal
           feedback={feedback}
           judgment={judgment}
+          record={handRecord}
           onNext={handleNextHand}
           onClose={onFeedbackClose}
         />

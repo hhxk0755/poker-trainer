@@ -178,7 +178,7 @@ export function StatsPanel({ onBack }) {
 
           {!stats.total && (
             <div className="stats-state">
-              还没有存档手牌。完成一手并提交「先写判断」后，手牌会自动保存在本机 IndexedDB。
+              还没有存档手牌。每手结束后会自动评估并保存在本机 IndexedDB。
             </div>
           )}
 

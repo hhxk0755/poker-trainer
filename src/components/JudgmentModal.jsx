@@ -9,7 +9,7 @@ import {
   JUDGMENT_TERMS,
 } from '../game/judgment.js';
 
-export function JudgmentModal({ game, initialText = '', onSubmit, onAbandon }) {
+export function JudgmentModal({ game, initialText = '', onSubmit, onSkip, onClose }) {
   const [text, setText] = useState(initialText);
   const inputRef = useRef(null);
   const [caretReq, setCaretReq] = useState(null);
@@ -51,9 +51,9 @@ export function JudgmentModal({ game, initialText = '', onSubmit, onAbandon }) {
   return (
     <div className="modal-backdrop">
       <div className="modal-card judge-card">
-        <div className="modal-kicker">本手结束</div>
-        <h2 className="modal-title">先写判断</h2>
-        <p className="modal-sub">这手你为什么这么打？写下你的思路，提交后才能解锁参考方向与反馈。</p>
+        <div className="modal-kicker">复盘这一手</div>
+        <h2 className="modal-title">先写判断（可选）</h2>
+        <p className="modal-sub">写下你当时的思路，可选不强制；不写也可以直接看完整反馈。</p>
 
         <section className="judge-recap" aria-label="这一手回顾">
           <div className="judge-recap-head">
@@ -155,13 +155,20 @@ export function JudgmentModal({ game, initialText = '', onSubmit, onAbandon }) {
         </div>
 
         <div className="judge-foot">
-          {!ok && <span className="judge-warn">未填写判断，无法解锁反馈</span>}
+          {!ok && (
+            <span className="judge-warn judge-warn-optional">
+              未填写判断？点下方「跳过，直接看反馈」也能查看完整反馈
+            </span>
+          )}
         </div>
         <button className="btn btn-primary btn-block" disabled={!ok} onClick={() => onSubmit(text)}>
           提交判断，解锁反馈
         </button>
-        <button className="link-btn" onClick={onAbandon}>
-          放弃本手，重新发牌
+        <button className="btn btn-ghost btn-block judge-skip-btn" onClick={onSkip}>
+          跳过，直接看反馈
+        </button>
+        <button className="link-btn" onClick={onClose}>
+          返回牌桌
         </button>
       </div>
     </div>

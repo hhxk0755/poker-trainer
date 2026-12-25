@@ -22,7 +22,7 @@ export function ActionBar({ game, legal, heroTurn, onAction, onNext, onReopen })
         </div>
         <div className="action-buttons">
           <button className="btn btn-ghost" onClick={onReopen}>
-            看结果 / 反馈
+            复盘这一手
           </button>
           <button className="btn btn-primary" onClick={onNext}>
             下一手

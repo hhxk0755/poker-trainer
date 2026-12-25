@@ -1335,3 +1335,86 @@ assert.equal(
 
   console.log('OK counter cards / six-layer review checks');
 }
+
+/* ---------- optional judgment / auto evaluation / hand-over flow ---------- */
+
+{
+  const { readFileSync } = await import('node:fs');
+  const { buildGameFeedback } = await import('../src/game/feedback.js');
+  const { buildReviewLayers } = await import('../src/game/review.js');
+
+  const noJudgeGame = synthGame({
+    heroSeat: 0,
+    potFinal: 1.5,
+    heroCommitted: 0,
+    heroHistory: [
+      { street: 'preflop', type: 'raise', amount: 2.5, toCall: 1, potBefore: 1.5, strength: 30, facingBet: true, facingRaise: false },
+    ],
+  });
+
+  const fbEmpty = buildFeedback(noJudgeGame, '');
+  assert.equal(fbEmpty.tag, '翻前放宽', 'empty judgment still computes tag');
+  assert.equal(fbEmpty.direction, '更紧', 'empty judgment still computes direction');
+  assert.ok(fbEmpty.reason.length > 5, 'empty judgment still computes reason');
+  assert.ok(fbEmpty.ev, 'empty judgment still computes ev');
+  assert.equal(fbEmpty.ev.sign, '-', 'empty judgment still computes ev sign');
+  assert.ok(fbEmpty.ev.estimate < 0, 'empty judgment ev estimate is negative for mistake');
+  assert.equal(fbEmpty.judgment, '', 'empty judgment stays empty string');
+  assert.ok(fbEmpty.summary.includes('赢得'), 'empty judgment still summarizes result');
+
+  const fbOmitted = buildFeedback(noJudgeGame);
+  assert.equal(fbOmitted.tag, '翻前放宽', 'omitted judgment still computes tag');
+  assert.equal(fbOmitted.judgment, '', 'omitted judgment defaults to empty string');
+
+  const fbGameOnly = buildGameFeedback(noJudgeGame);
+  assert.equal(fbGameOnly.tag, '翻前放宽', 'game-only feedback computes tag');
+  assert.equal(fbGameOnly.ev.sign, '-', 'game-only feedback computes ev');
+  assert.equal(fbGameOnly.judgment, '', 'game-only feedback has empty judgment');
+
+  const recEmpty = buildHandRecord(noJudgeGame, '', fbEmpty, 1);
+  assert.equal(recEmpty.userJudgment, '', 'record stores empty judgment safely');
+  assert.equal(recEmpty.tag, '翻前放宽', 'record saves tag without judgment');
+  assert.equal(recEmpty.direction, '更紧', 'record saves direction without judgment');
+  assert.equal(recEmpty.reason, fbEmpty.reason, 'record saves reason without judgment');
+  assert.equal(recEmpty.evSign, '-', 'record saves evSign without judgment');
+  assert.equal(recEmpty.evEstimate, fbEmpty.ev.estimate, 'record saves evEstimate without judgment');
+  assert.ok(recEmpty.tagInfo && recEmpty.tagInfo.label === '翻前放宽', 'record saves tagInfo without judgment');
+
+  const emptyLayers = buildReviewLayers(recEmpty);
+  assert.equal(emptyLayers.layers.length, 6, 'six-layer review works for no-judgment record');
+  assert.equal(emptyLayers.fix.tag, '翻前放宽');
+  assert.ok(emptyLayers.fix.summary.includes('主要负 EV 来源'));
+
+  const legacyFb = buildFeedback(noJudgeGame, '旧的判断仍可用');
+  assert.equal(legacyFb.judgment, '旧的判断仍可用', 'existing judgment still attached');
+  const legacyRec = buildHandRecord(noJudgeGame, '旧的判断仍可用', legacyFb, 1);
+  assert.equal(legacyRec.userJudgment, '旧的判断仍可用', 'legacy judgment record preserved');
+  assert.equal(legacyRec.tag, '翻前放宽', 'legacy judgment record still has tag');
+  assert.equal(legacyRec.evSign, '-', 'legacy judgment record still has ev');
+
+  const appSrc = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const autoJudge = /if\s*\(\s*phase\s*===\s*'hand-over'\s*\)[^{]*\{[\s\S]{0,160}?setModal\(\s*'judge'\s*\)/.test(
+    appSrc,
+  );
+  assert.equal(autoJudge, false, 'hand-over must not auto-open judgment modal');
+  assert.ok(appSrc.includes('sfxWin'), 'win sound remains on hand-over');
+  assert.ok(appSrc.includes("buildHandRecord(game, '', fb, handRoundIndex)"), 'hand-over auto-archives without judgment');
+
+  const tableSrc = readFileSync(new URL('../src/components/Table.jsx', import.meta.url), 'utf8');
+  assert.ok(tableSrc.includes('summarizeResult(game)'), 'table renders result bar from summarizeResult');
+  assert.ok(tableSrc.includes("phase === 'hand-over'"), 'result bar shows only when hand is over');
+
+  const actionBarSrc = readFileSync(new URL('../src/components/ActionBar.jsx', import.meta.url), 'utf8');
+  assert.ok(actionBarSrc.includes('复盘这一手'), 'action bar exposes review entry');
+  assert.ok(actionBarSrc.includes('下一手'), 'action bar keeps next-hand button');
+
+  const judgeSrc = readFileSync(new URL('../src/components/JudgmentModal.jsx', import.meta.url), 'utf8');
+  assert.ok(judgeSrc.includes('跳过，直接看反馈'), 'review judgment modal offers skip');
+  assert.ok(judgeSrc.includes('（可选）'), 'judgment is optional in review mode');
+
+  const feedbackSrc = readFileSync(new URL('../src/components/FeedbackModal.jsx', import.meta.url), 'utf8');
+  assert.ok(feedbackSrc.includes('ReviewLayers'), 'feedback modal includes six-layer review');
+  assert.ok(feedbackSrc.includes('未写判断'), 'feedback modal handles empty judgment');
+
+  console.log('OK optional judgment / auto evaluation / hand-over flow checks');
+}

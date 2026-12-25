@@ -198,7 +198,8 @@ function heroInPosition(heroSeat, oppSeat, n) {
   return order(heroSeat) > order(oppSeat);
 }
 
-export function buildFeedback(game, judgment) {
+export function buildFeedback(game, judgment = '') {
+  const judgmentText = typeof judgment === 'string' ? judgment : '';
   const hero = game.players[game.heroSeat];
   const pos = hero.position;
   const stackDepth = game.config.stackDepth;
@@ -560,7 +561,11 @@ export function buildFeedback(game, judgment) {
       ...tableAdj,
       text: tableSizeText,
     },
-    judgment,
+    judgment: judgmentText,
     summary: summarizeResult(game),
   };
+}
+
+export function buildGameFeedback(game) {
+  return buildFeedback(game, '');
 }

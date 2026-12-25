@@ -30,7 +30,7 @@ export function SetupPanel({ config, onChange, onStart, onOpenStats }) {
     <div className="setup">
       <div className="setup-head">
         <h1>扑克训练器</h1>
-        <p>{tableSize}-max 方向训练 · 先写判断，再看参考方向</p>
+        <p>{tableSize}-max 方向训练 · 每手自动评估，复盘时判断可选</p>
       </div>
 
       <section className="setup-section">

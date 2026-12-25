@@ -1,6 +1,7 @@
 import { Card } from './Card.jsx';
 import { Seat } from './Seat.jsx';
 import { fmtBb, totalPot } from '../game/engine.js';
+import { summarizeResult } from '../game/feedback.js';
 
 export function Table({ game, bubble }) {
   const pot = totalPot(game);
@@ -13,6 +14,11 @@ export function Table({ game, bubble }) {
   return (
     <div className={`table-wrap seats-${n}`}>
       <div className="felt" />
+      {game.phase === 'hand-over' && (
+        <div className="result-bar" role="status">
+          {summarizeResult(game)}
+        </div>
+      )}
       <div className="board-area">
         <div className="pot-label">
           底池 <b>{fmtBb(pot)}</b> bb
