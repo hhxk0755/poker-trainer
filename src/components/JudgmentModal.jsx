@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cardLabel, isRed } from '../game/cards.js';
 import {
+  appendTemplate,
   buildHandReview,
   buildQuickTemplates,
   insertTerm,
+  isTemplateInserted,
   JUDGMENT_TERMS,
 } from '../game/judgment.js';
 
@@ -25,12 +27,15 @@ export function JudgmentModal({ game, initialText = '', onSubmit, onAbandon }) {
     } catch {
       /* ignore unsupported */
     }
+    if (caretReq.scrollEnd) el.scrollTop = el.scrollHeight;
   }, [caretReq]);
 
   const applyTemplate = (tpl) => {
+    if (isTemplateInserted(text, tpl)) return;
     if (inputRef.current) inputRef.current.focus();
-    setText(tpl.text);
-    setCaretReq({ pos: tpl.cursor });
+    const res = appendTemplate(text, tpl);
+    setText(res.text);
+    setCaretReq({ pos: res.cursor, scrollEnd: true });
   };
 
   const addTerm = (term) => {
@@ -111,20 +116,24 @@ export function JudgmentModal({ game, initialText = '', onSubmit, onAbandon }) {
         />
 
         <div className="judge-tools">
-          <div className="judge-tools-label">快捷模板 · 点一下填入半句，再补全你的理由</div>
+          <div className="judge-tools-label">快捷模板 · 点一下追加半句，再补全你的理由</div>
           <div className="judge-template-row">
-            {templates.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                className="judge-template-btn"
-                title={tpl.text}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => applyTemplate(tpl)}
-              >
-                {tpl.label}
-              </button>
-            ))}
+            {templates.map((tpl) => {
+              const inserted = isTemplateInserted(text, tpl);
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  className={`judge-template-btn${inserted ? ' is-inserted' : ''}`}
+                  title={inserted ? '已插入输入框' : tpl.text}
+                  disabled={inserted}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => applyTemplate(tpl)}
+                >
+                  {inserted ? `${tpl.label} · 已插入` : tpl.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 

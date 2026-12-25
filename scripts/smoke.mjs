@@ -1181,6 +1181,30 @@ assert.equal(
   console.log('OK judgment review / templates / terms checks');
 }
 
+/* ---------- judgment template append (regression) ---------- */
+
+{
+  const { appendTemplate, isTemplateInserted } = await import('../src/game/judgment.js');
+
+  const existing = '翻前我加注，是因为对手是跟注站';
+  const tpl = {
+    id: 'opponent',
+    label: '对手类型',
+    text: '对手是跟注站，这手我的判断是……',
+    cursor: '对手是跟注站，这手我的判断是'.length,
+  };
+  const appended = appendTemplate(existing, tpl);
+  assert.ok(appended.text.startsWith(existing), 'append keeps existing judgment content');
+  assert.ok(appended.text.includes(tpl.text), 'append adds template text after existing content');
+  assert.ok(appended.text.length > existing.length, 'append must not overwrite existing content');
+  assert.equal(appended.cursor, appended.text.length, 'cursor moves to the end after append');
+  assert.equal(appendTemplate('', tpl).text, tpl.text, 'empty input receives template directly');
+  assert.equal(appendTemplate(appended.text, tpl).text, appended.text, 'same template is not appended twice');
+  assert.equal(isTemplateInserted(appended.text, tpl), true, 'inserted template is recognized');
+  assert.equal(isTemplateInserted(existing, tpl), false, 'unrelated text is not marked inserted');
+  console.log('OK judgment template append checks');
+}
+
 /* ---------- opponent counter cards / six-layer review ---------- */
 
 {

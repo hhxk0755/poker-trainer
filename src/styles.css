@@ -1199,6 +1199,16 @@ textarea {
   background: rgba(242, 193, 78, 0.2);
 }
 
+.judge-template-btn.is-inserted,
+.judge-template-btn:disabled {
+  cursor: default;
+  border-color: rgba(242, 193, 78, 0.2);
+  background: rgba(17, 80, 59, 0.28);
+  color: #a8c9ba;
+  opacity: 1;
+  transform: none;
+}
+
 .judge-term-chip {
   min-height: 26px;
   padding: 2px 9px;

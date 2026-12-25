@@ -129,6 +129,34 @@ export function buildQuickTemplates(game) {
   return out;
 }
 
+function templateText(tpl) {
+  if (typeof tpl === 'string') return tpl;
+  return tpl && typeof tpl.text === 'string' ? tpl.text : '';
+}
+
+function templateStem(tpl) {
+  const text = templateText(tpl);
+  const idx = text.indexOf('……');
+  return (idx >= 0 ? text.slice(0, idx) : text).trim();
+}
+
+export function isTemplateInserted(text, tpl) {
+  const stem = templateStem(tpl);
+  if (!stem) return false;
+  return String(text || '').includes(stem);
+}
+
+export function appendTemplate(text, tpl) {
+  const src = String(text || '');
+  const block = templateText(tpl);
+  if (!block) return { text: src, cursor: src.length };
+  if (isTemplateInserted(src, tpl)) return { text: src, cursor: src.length };
+  if (!src.trim()) return { text: block, cursor: block.length };
+  const sep = src.endsWith('\n\n') ? '' : src.endsWith('\n') ? '\n' : '\n\n';
+  const next = src + sep + block;
+  return { text: next, cursor: next.length };
+}
+
 const END_BLOCK = /[\s，。、；：,.;:!?！？…（(「“"'/]$/;
 const START_BLOCK = /^[\s，。、；：,.;:!?！？…）)」”"'/]/;
 
