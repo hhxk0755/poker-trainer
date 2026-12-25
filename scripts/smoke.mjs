@@ -1682,3 +1682,175 @@ assert.equal(
 
   console.log('OK BGM synth / preference checks');
 }
+
+/* ---------- BGM volume boost / AudioContext unlock regression ---------- */
+
+{
+  const sfx = await import('../src/audio/sfx.js?bgm-unlock-regression=1');
+  const boost = sfx.BGM_VOLUME_BOOST;
+  assert.ok(boost > 1, 'bgm has dedicated output boost');
+  for (const id of ['quiet', 'groove', 'tense']) {
+    const effective = sfx.BGM_STYLES[id].volume * boost;
+    assert.ok(effective >= 0.15 && effective <= 0.25, `${id} effective bgm volume audible (${effective})`);
+  }
+
+  const contexts = [];
+  class MockParam {
+    constructor(value = 0) {
+      this.value = value;
+      this.history = [];
+    }
+    setValueAtTime(v, t) {
+      this.history.push(['set', v, t]);
+      this.value = v;
+    }
+    linearRampToValueAtTime(v, t) {
+      this.history.push(['linear', v, t]);
+      this.value = v;
+    }
+    exponentialRampToValueAtTime(v, t) {
+      this.history.push(['exp', v, t]);
+      this.value = v;
+    }
+    cancelScheduledValues() {}
+  }
+  class MockGain {
+    constructor() {
+      this.gain = new MockParam(1);
+    }
+    connect() {}
+    disconnect() {}
+  }
+  class MockFilter {
+    constructor() {
+      this.type = '';
+      this.frequency = new MockParam(0);
+      this.Q = new MockParam(0);
+    }
+    connect() {}
+    disconnect() {}
+  }
+  class MockOscillator {
+    constructor() {
+      this.type = '';
+      this.frequency = new MockParam(0);
+      this.onended = null;
+    }
+    connect() {}
+    disconnect() {}
+    start(t) {
+      this.startedAt = t;
+    }
+    stop(t) {
+      this.stoppedAt = t;
+    }
+  }
+  class MockAudioContext {
+    constructor() {
+      this.state = 'suspended';
+      this.currentTime = 0;
+      this.sampleRate = 44100;
+      this.destination = {};
+      this.listeners = {};
+      this.gains = [];
+      this.filters = [];
+      this.oscillators = [];
+      this.resumeCalls = 0;
+      contexts.push(this);
+    }
+    addEventListener(type, fn) {
+      (this.listeners[type] ||= []).push(fn);
+    }
+    emit(type) {
+      for (const fn of this.listeners[type] || []) fn({ type });
+    }
+    resume() {
+      this.resumeCalls += 1;
+      return Promise.resolve().then(() => {
+        if (this.state !== 'running') {
+          this.state = 'running';
+          this.emit('statechange');
+        }
+      });
+    }
+    createGain() {
+      const g = new MockGain();
+      this.gains.push(g);
+      return g;
+    }
+    createBiquadFilter() {
+      const f = new MockFilter();
+      this.filters.push(f);
+      return f;
+    }
+    createOscillator() {
+      const o = new MockOscillator();
+      this.oscillators.push(o);
+      return o;
+    }
+  }
+
+  const prevWindow = globalThis.window;
+  try {
+    globalThis.window = { AudioContext: MockAudioContext };
+
+    sfx.setMuted(false);
+    sfx.startBgm('groove');
+    assert.equal(contexts.length, 1, 'audio context created lazily');
+    const mc = contexts[0];
+    assert.equal(sfx.isBgmPlaying(), false, 'suspended ctx must not mark bgm playing');
+    assert.equal(mc.oscillators.length, 0, 'no notes scheduled while ctx suspended');
+
+    sfx.unlockAudio();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(mc.state, 'running', 'unlock resumes the audio context');
+    assert.equal(sfx.isBgmPlaying(), true, 'unlock starts bgm once ctx is running');
+    assert.ok(mc.oscillators.length > 0, 'bgm notes scheduled after unlock');
+    const expectedBus = sfx.BGM_STYLES.groove.volume * boost;
+    const busTargets = mc.gains
+      .flatMap((g) => g.gain.history)
+      .filter(([, v, t]) => t > 0 && Math.abs(v - expectedBus) < 1e-9);
+    assert.ok(busTargets.length > 0, 'bgm bus ramps up to boosted style volume');
+
+    sfx.stopBgm();
+    assert.equal(sfx.isBgmPlaying(), false, 'stopBgm stops bgm');
+
+    mc.state = 'suspended';
+    sfx.startBgm('tense');
+    assert.equal(sfx.isBgmPlaying(), false, 'startBgm stays pending while ctx suspended');
+    mc.state = 'running';
+    const beforeStale = mc.oscillators.length;
+    sfx.unlockAudio();
+    assert.equal(sfx.isBgmPlaying(), true, 'unlockAudio force-starts pending bgm in running ctx');
+    assert.ok(mc.oscillators.length > beforeStale, 'pending bgm schedules fresh notes');
+    sfx.stopBgm();
+
+    mc.state = 'suspended';
+    sfx.startBgm('quiet');
+    mc.state = 'running';
+    mc.emit('statechange');
+    assert.equal(sfx.isBgmPlaying(), true, 'statechange to running auto-starts bgm');
+
+    sfx.setMuted(true);
+    assert.equal(sfx.isBgmPlaying(), false, 'mute stops bgm nodes');
+    assert.equal(sfx.getBgmStyle(), 'quiet', 'mute keeps requested bgm style');
+    sfx.setMuted(false);
+    assert.equal(sfx.isBgmPlaying(), true, 'unmute restarts requested bgm');
+
+    mc.state = 'suspended';
+    mc.emit('statechange');
+    assert.equal(sfx.isBgmPlaying(), false, 'suspended ctx stops scheduler');
+    assert.equal(sfx.getBgmStyle(), 'quiet', 'suspension keeps requested bgm style');
+    mc.state = 'running';
+    mc.emit('statechange');
+    assert.equal(sfx.isBgmPlaying(), true, 'resume after suspension restarts bgm');
+    sfx.stopBgm();
+    assert.equal(sfx.getBgmStyle(), 'off', 'stopBgm clears requested style');
+  } finally {
+    sfx.stopBgm();
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+
+  console.log('OK BGM volume boost / AudioContext unlock regression checks');
+}

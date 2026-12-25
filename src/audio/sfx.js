@@ -4,6 +4,45 @@ let ctx = null;
 let muted = false;
 let master = null;
 
+function ensureBgmRunning(force = false) {
+  const c = ctx;
+  if (!c || c.state !== 'running') return;
+  if (!bgmRequested || muted) return;
+  const alive =
+    bgmRunning &&
+    bgmStyleId === bgmRequested &&
+    !!bgmBus &&
+    !!bgmFilter &&
+    bgmTimer != null;
+  if (alive && !force) return;
+  beginBgmLoop(bgmRequested);
+}
+
+function onCtxStateChange() {
+  if (!ctx) return;
+  if (ctx.state === 'running') {
+    ensureBgmRunning(true);
+  } else if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+    stopBgmNodes();
+  }
+}
+
+function resumeCtx(c) {
+  if (!c || c.state === 'running' || c.state === 'closed') return;
+  try {
+    const pending = c.resume();
+    if (pending && typeof pending.then === 'function') {
+      pending
+        .then(() => {
+          if (ctx === c && c.state === 'running') ensureBgmRunning();
+        })
+        .catch(() => {});
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 function ensureCtx() {
   if (typeof window === 'undefined') return null;
   if (!ctx) {
@@ -13,8 +52,13 @@ function ensureCtx() {
     master = ctx.createGain();
     master.gain.value = 0.55;
     master.connect(ctx.destination);
+    if (typeof ctx.addEventListener === 'function') {
+      ctx.addEventListener('statechange', onCtxStateChange);
+    } else {
+      ctx.onstatechange = onCtxStateChange;
+    }
   }
-  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  if (ctx.state !== 'running') resumeCtx(ctx);
   return ctx;
 }
 
@@ -127,6 +171,8 @@ export const BGM_OPTIONS = [
   { id: 'tense', label: '紧张' },
   { id: 'off', label: '关' },
 ];
+/* BGM 输出单独放大，保证低音量样式下也能明显听见（不改动样式 volume 定义） */
+export const BGM_VOLUME_BOOST = 2.8;
 
 export const BGM_STYLES = {
   /* 安静：低沉氛围铺底，几乎没节奏 */
@@ -373,6 +419,7 @@ function beginBgmLoop(id) {
   const c = ensureCtx();
   if (!c || !style || muted) return;
   stopBgmNodes();
+  if (c.state !== 'running') return;
   const t0 = c.currentTime;
   const filter = c.createBiquadFilter();
   filter.type = 'lowpass';
@@ -380,7 +427,7 @@ function beginBgmLoop(id) {
   filter.Q.value = style.filterQ ?? 0.7;
   const bus = c.createGain();
   bus.gain.setValueAtTime(0.0001, t0);
-  bus.gain.linearRampToValueAtTime(style.volume, t0 + 0.8);
+  bus.gain.linearRampToValueAtTime(style.volume * BGM_VOLUME_BOOST, t0 + 0.8);
   filter.connect(bus);
   bus.connect(master);
   bgmFilter = filter;
@@ -403,8 +450,8 @@ export function startBgm(style) {
   if (muted) return;
   const c = ensureCtx();
   if (!c) return;
-  if (bgmRunning && bgmStyleId === id) return;
-  beginBgmLoop(id);
+  if (c.state !== 'running') return;
+  ensureBgmRunning();
 }
 
 export function stopBgm() {
@@ -433,6 +480,6 @@ export function isBgmPlaying() {
 export function unlockAudio() {
   const c = ensureCtx();
   if (!c) return null;
-  if (bgmRequested && !muted && !bgmRunning) startBgm(bgmRequested);
+  if (c.state === 'running') ensureBgmRunning();
   return c;
 }
