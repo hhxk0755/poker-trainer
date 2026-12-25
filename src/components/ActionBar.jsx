@@ -1,0 +1,103 @@
+import { useEffect, useState } from 'react';
+import { fmtBb, totalPot } from '../game/engine.js';
+
+export function ActionBar({ game, legal, heroTurn, onAction, onNext, onReopen }) {
+  const presets = legal?.presets || [];
+  const presetsKey = presets.map((p) => p.amount).join('|');
+  const [sel, setSel] = useState(1);
+
+  useEffect(() => {
+    setSel(presets.length > 1 ? 1 : 0);
+  }, [presetsKey, game.handId, game.street, game.actor, presets.length]);
+
+  const pot = totalPot(game);
+  const hero = game.players[game.heroSeat];
+
+  if (game.phase === 'hand-over') {
+    return (
+      <div className="action-bar">
+        <div className="action-hint">
+          <span>本手已结束</span>
+          <span>底池 {fmtBb(game.potFinal)}bb</span>
+        </div>
+        <div className="action-buttons">
+          <button className="btn btn-ghost" onClick={onReopen}>
+            看结果 / 反馈
+          </button>
+          <button className="btn btn-primary" onClick={onNext}>
+            下一手
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!heroTurn || !legal) {
+    let status = `${game.players[game.actor]?.position || ''} 行动中…`;
+    if (hero.folded) status = '你已弃牌，等待本手结束…';
+    else if (hero.allIn) status = '你已全下，等待发牌…';
+    return (
+      <div className="action-bar">
+        <div className="action-hint">
+          <span className="thinking-dot" />
+          <span>{status}</span>
+          <span>底池 {fmtBb(pot)}bb</span>
+        </div>
+      </div>
+    );
+  }
+
+  const selIdx = Math.min(sel, Math.max(0, presets.length - 1));
+  const chosen = presets[selIdx];
+  const raiseLabel = legal.isRaise ? '加注到' : '下注';
+
+  return (
+    <div className="action-bar">
+      <div className="action-hint">
+        <span className="turn-tag">轮到你</span>
+        <span>底池 {fmtBb(pot)}bb</span>
+        {legal.toCall > 0 ? (
+          <span className="need-call">需跟 {fmtBb(legal.callAmount)}bb</span>
+        ) : (
+          <span>无人下注</span>
+        )}
+      </div>
+      {legal.canRaise && presets.length > 0 && (
+        <div className="sizing-row">
+          {presets.map((p, i) => (
+            <button
+              key={`${p.label}-${p.amount}`}
+              className={`sizing-btn ${i === selIdx ? 'active' : ''}`}
+              onClick={() => setSel(i)}
+            >
+              <span className="sizing-label">{p.label}</span>
+              <span className="sizing-amt">{fmtBb(p.amount)}bb</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="action-buttons">
+        <button className="btn btn-fold" onClick={() => onAction({ type: 'fold' })}>
+          弃牌
+        </button>
+        {legal.canCheck ? (
+          <button className="btn btn-call" onClick={() => onAction({ type: 'check' })}>
+            过牌
+          </button>
+        ) : (
+          <button className="btn btn-call" onClick={() => onAction({ type: 'call' })}>
+            跟注 {fmtBb(legal.callAmount)}
+          </button>
+        )}
+        {legal.canRaise && chosen && (
+          <button
+            className="btn btn-raise"
+            onClick={() => onAction({ type: legal.isRaise ? 'raise' : 'bet', amount: chosen.amount })}
+          >
+            {raiseLabel} {fmtBb(chosen.amount)}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

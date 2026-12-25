@@ -1,0 +1,52 @@
+import { Card } from './Card.jsx';
+import { OPPONENTS } from '../game/opponents.js';
+import { fmtBb } from '../game/engine.js';
+
+export function Seat({ player, slot, isDealer, isActing, winner, showBet }) {
+  const opp = player.type ? OPPONENTS[player.type] : null;
+  const showCards = player.isHero || player.revealed;
+  const className = [
+    'seat',
+    `slot-${slot}`,
+    player.isHero ? 'hero' : '',
+    player.folded ? 'folded' : '',
+    player.allIn ? 'allin' : '',
+    isActing ? 'acting' : '',
+    winner ? 'winner' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <div className={className}>
+      {isDealer && <span className="dealer-btn">D</span>}
+      <div className="seat-cards">
+        {player.hole.map((c, i) => (
+          <Card key={i} card={c} hidden={!showCards} small={!player.isHero} />
+        ))}
+      </div>
+      <div className="seat-meta">
+        <span className="seat-pos">{player.position}</span>
+        <span className="seat-stack">{fmtBb(player.stack)}bb</span>
+      </div>
+      {player.folded ? (
+        <div className="seat-state">已弃牌</div>
+      ) : opp ? (
+        <div className="seat-type" style={{ background: opp.color }}>
+          {opp.name}
+          {player.revealed && player.handLabel ? ` · ${player.handLabel}` : ''}
+        </div>
+      ) : (
+        <div className="seat-type hero-tag">
+          你{player.revealed && player.handLabel ? ` · ${player.handLabel}` : ''}
+        </div>
+      )}
+      {showBet && player.allIn && !player.folded ? (
+        <div className="seat-bet">全下</div>
+      ) : showBet && player.bet > 0 && !player.folded ? (
+        <div className="seat-bet">下注 {fmtBb(player.bet)}bb</div>
+      ) : null}
+      {winner ? <div className="seat-win">+{fmtBb(winner.amount)}bb</div> : null}
+    </div>
+  );
+}

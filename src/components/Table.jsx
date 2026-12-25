@@ -1,0 +1,43 @@
+import { Card } from './Card.jsx';
+import { Seat } from './Seat.jsx';
+import { fmtBb, totalPot } from '../game/engine.js';
+
+export function Table({ game }) {
+  const pot = totalPot(game);
+  const n = game.players.length;
+  const slots = Array.from({ length: n }, (_, i) => i);
+  const winnerBySeat = {};
+  for (const w of game.winners) winnerBySeat[w.seat] = w;
+  const showBet = game.phase === 'betting';
+
+  return (
+    <div className={`table-wrap seats-${n}`}>
+      <div className="felt" />
+      <div className="board-area">
+        <div className="pot-label">
+          底池 <b>{fmtBb(pot)}</b> bb
+        </div>
+        <div className="board">
+          {[0, 1, 2, 3, 4].map((i) =>
+            game.board[i] ? <Card key={i} card={game.board[i]} /> : <div key={i} className="card-empty" />,
+          )}
+        </div>
+      </div>
+      {slots.map((slot) => {
+        const seatIdx = (game.heroSeat + slot) % n;
+        const p = game.players[seatIdx];
+        return (
+          <Seat
+            key={seatIdx}
+            player={p}
+            slot={slot}
+            isDealer={p.position === 'BTN'}
+            isActing={game.phase === 'betting' && game.actor === seatIdx}
+            winner={winnerBySeat[seatIdx]}
+            showBet={showBet}
+          />
+        );
+      })}
+    </div>
+  );
+}
