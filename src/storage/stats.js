@@ -7,6 +7,10 @@ export function aggregateHands(hands = []) {
   const tagMap = new Map();
   const oppMap = new Map();
   const monthMap = new Map();
+  let evCount = 0;
+  let evTotalRaw = 0;
+  let evPositiveCount = 0;
+  const evHands = [];
 
   for (const h of hands) {
     const tag = h.tag || NO_TAG;
@@ -20,6 +24,13 @@ export function aggregateHands(hands = []) {
     const m = monthMap.get(month);
     m.total += 1;
     m.tags[tag] = (m.tags[tag] || 0) + 1;
+
+    if (typeof h.evEstimate === 'number' && Number.isFinite(h.evEstimate)) {
+      evCount += 1;
+      evTotalRaw += h.evEstimate;
+      if (h.evEstimate > 0) evPositiveCount += 1;
+      evHands.push(h);
+    }
   }
 
   const pct = (count) => (total ? Math.round((count / total) * 100) : 0);
@@ -45,5 +56,30 @@ export function aggregateHands(hands = []) {
 
   const byMonth = [...monthMap.values()].sort((a, b) => b.month.localeCompare(a.month));
 
-  return { total, byTag, byOpponent, byMonth };
+  const evTotal = Math.round(evTotalRaw * 10) / 10 || 0;
+  const evPositivePct = evCount ? Math.round((evPositiveCount / evCount) * 100) : 0;
+  const evCurve = evHands
+    .slice()
+    .sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')))
+    .slice(-20)
+    .map((h) => ({
+      id: h.id || null,
+      timestamp: h.timestamp || '',
+      evSign: h.evSign || (h.evEstimate >= 0 ? '+' : '-'),
+      evEstimate: h.evEstimate,
+      evResult: typeof h.evResult === 'number' ? h.evResult : null,
+    }));
+
+  return {
+    total,
+    byTag,
+    byOpponent,
+    byMonth,
+    evCount,
+    evTotal,
+    evPositiveCount,
+    evPositivePct,
+    evPositiveRatio: evCount ? evPositiveCount / evCount : 0,
+    evCurve,
+  };
 }

@@ -17,6 +17,7 @@ import {
   DISCLAIMER,
 } from '../src/game/reference.js';
 import { aggregateHands } from '../src/storage/stats.js';
+import { buildHandRecord } from '../src/storage/record.js';
 import { handsToCSV, handsToJSON } from '../src/storage/export.js';
 
 /* ---------- evaluator ---------- */
@@ -532,4 +533,254 @@ assert.equal(
   assert.equal(fbPro.mainOpponent.vpip, 24);
   assert.equal(fbPro.mainOpponent.fold, 38);
   assert.ok(fbPro.reason.length > 5);
+}
+
+/* ---------- EV directional evaluation ---------- */
+
+{
+  const fbNoAct = buildFeedback(synthGame({ heroSeat: 0, potFinal: 1.5, heroHistory: [] }), 'test');
+  assert.equal(fbNoAct.ev, null, 'no heroHistory -> ev null');
+
+  const fbNeg = buildFeedback(
+    synthGame({
+      heroSeat: 0,
+      potFinal: 1.5,
+      heroCommitted: 0,
+      heroHistory: [
+        { street: 'preflop', type: 'raise', amount: 2.5, toCall: 1, potBefore: 1.5, strength: 30, facingBet: true, facingRaise: false },
+      ],
+    }),
+    'test',
+  );
+  assert.equal(fbNeg.tag, '翻前放宽');
+  assert.ok(fbNeg.ev, 'tagged hand has ev');
+  assert.equal(fbNeg.ev.sign, '-');
+  assert.ok(fbNeg.ev.estimate < 0 && fbNeg.ev.estimate >= -8, 'negative ev within cap');
+  assert.equal(Number(fbNeg.ev.estimate.toFixed(1)), fbNeg.ev.estimate, 'ev one decimal');
+  assert.equal(fbNeg.ev.directionText, '负 EV');
+  assert.equal(fbNeg.ev.note, '方向性估算，非 solver 精确值');
+  assert.equal(fbNeg.ev.result, 1.5);
+  assert.ok(fbNeg.ev.reason.length > 5);
+  assert.ok(fbNeg.ev.compareLine.includes('决策 EV'));
+  assert.ok(fbNeg.ev.compareLine.includes('实际结果'));
+
+  const fbCap = buildFeedback(
+    synthGame({
+      heroSeat: 3,
+      stackDepth: 200,
+      potFinal: 80,
+      heroCommitted: 40,
+      heroHistory: [
+        { street: 'preflop', type: 'raise', amount: 3, toCall: 1, potBefore: 1.5, strength: 70, facingBet: true, facingRaise: false },
+      ],
+    }),
+    'test',
+  );
+  assert.equal(fbCap.tag, '深筹码乱打');
+  assert.equal(fbCap.ev.estimate, -8);
+  assert.equal(fbCap.ev.result, 40);
+
+  const fbKeep = buildFeedback(
+    synthGame({
+      heroSeat: 0,
+      potFinal: 1.5,
+      heroHistory: [
+        { street: 'preflop', type: 'fold', amount: 0, toCall: 1, potBefore: 1.5, strength: 30, facingBet: true, facingRaise: false },
+      ],
+    }),
+    'test',
+  );
+  assert.equal(fbKeep.tag, null);
+  assert.equal(fbKeep.direction, '维持当前');
+  assert.equal(fbKeep.ev.sign, '+');
+  assert.ok(fbKeep.ev.estimate >= 0.3 && fbKeep.ev.estimate <= 1.0, 'no-tag keep ev +0.3..+1.0');
+  assert.equal(fbKeep.ev.directionText, '正 EV');
+
+  const fbWide = buildFeedback(
+    synthGame({
+      heroSeat: 3,
+      potFinal: 1.5,
+      heroHistory: [
+        { street: 'preflop', type: 'fold', amount: 0, toCall: 1, potBefore: 1.5, strength: 40, facingBet: true, facingRaise: false },
+      ],
+    }),
+    'test',
+  );
+  assert.equal(fbWide.tag, null);
+  assert.equal(fbWide.direction, '更宽');
+  assert.ok(Math.abs(fbWide.ev.estimate) <= 0.2 + 1e-9, 'no-tag directional ev within ±0.2');
+  assert.equal(fbWide.ev.directionText, '接近 0（中性）');
+  assert.ok(fbWide.ev.sign === '+' || fbWide.ev.sign === '-');
+
+  const recGame = synthGame({
+    heroSeat: 0,
+    potFinal: 1.5,
+    heroCommitted: 0,
+    heroHistory: [
+      { street: 'preflop', type: 'raise', amount: 2.5, toCall: 1, potBefore: 1.5, strength: 30, facingBet: true, facingRaise: false },
+    ],
+  });
+  const recFb = buildFeedback(recGame, 'test');
+  const rec = buildHandRecord(recGame, 'test', recFb);
+  assert.equal(rec.evSign, '-');
+  assert.equal(rec.evEstimate, recFb.ev.estimate);
+  assert.equal(rec.evResult, 1.5);
+  assert.ok(handsToJSON([rec]).includes('"evSign": "-"'));
+  const recCsvHead = handsToCSV([rec]).split('\r\n')[0];
+  assert.ok(recCsvHead.includes('evSign'));
+  assert.ok(recCsvHead.includes('evEstimate'));
+  assert.ok(recCsvHead.includes('evResult'));
+  assert.ok(handsToCSV([rec]).includes(`"${rec.evEstimate}"`));
+
+  const evRows = [
+    { id: 'e1', timestamp: '2026-12-01T10:00:00.000Z', month: '2026-12', opponentType: 'fish', tag: null, evSign: '+', evEstimate: 0.4, evResult: 1.5 },
+    { id: 'e2', timestamp: '2026-12-02T10:00:00.000Z', month: '2026-12', opponentType: 'fish', tag: 'bluff 失控', evSign: '-', evEstimate: -1.2, evResult: -2 },
+    { id: 'e3', timestamp: '2026-12-03T10:00:00.000Z', month: '2026-12', opponentType: 'fish', tag: null, evSign: '+', evEstimate: 0.8, evResult: 3 },
+  ];
+  const evAgg = aggregateHands(evRows);
+  assert.equal(evAgg.evCount, 3);
+  assert.equal(evAgg.evTotal, 0);
+  assert.equal(evAgg.evPositiveCount, 2);
+  assert.equal(evAgg.evPositivePct, 67);
+  assert.equal(evAgg.evCurve.length, 3);
+  assert.equal(evAgg.evCurve[0].id, 'e1');
+  assert.equal(evAgg.evCurve[2].id, 'e3');
+
+  const manyEv = Array.from({ length: 25 }, (_, i) => ({
+    id: `m${i}`,
+    timestamp: `2026-12-${String(i + 1).padStart(2, '0')}T10:00:00.000Z`,
+    month: '2026-12',
+    opponentType: 'fish',
+    tag: null,
+    evSign: i % 2 ? '-' : '+',
+    evEstimate: i % 2 ? -1 : 0.5,
+    evResult: 0,
+  }));
+  const manyAgg = aggregateHands(manyEv);
+  assert.equal(manyAgg.evCurve.length, 20);
+  assert.equal(manyAgg.evCurve[0].id, 'm5');
+  assert.equal(manyAgg.evCurve[19].id, 'm24');
+  assert.equal(manyAgg.evTotal, -5.5);
+  assert.equal(manyAgg.evPositiveCount, 13);
+  assert.equal(manyAgg.evPositivePct, 52);
+
+  let s = createHand({ heroSeat: 'BTN', stackDepth: 50, opponentStyle: 'mix' });
+  let guard = 0;
+  while (s.phase === 'betting' && guard < 500) {
+    guard++;
+    const actor = s.players[s.actor];
+    if (actor.isHero) {
+      const l = legalActions(s);
+      s = heroAct(s, l.canCheck ? { type: 'check' } : { type: 'call' });
+    } else {
+      s = stepAuto(s);
+    }
+  }
+  assert.equal(s.phase, 'hand-over');
+  const fbNet = buildFeedback(s, 'ev net test');
+  const heroNet = Math.round((s.players[s.heroSeat].stack - s.config.stackDepth) * 100) / 100;
+  assert.ok(fbNet.ev, 'played hand has ev');
+  assert.ok(Math.abs(fbNet.ev.result - heroNet) < 1e-9, 'ev.result matches hero net');
+  assert.ok(fbNet.ev.sign === '+' || fbNet.ev.sign === '-');
+  assert.equal(fbNet.ev.note, '方向性估算，非 solver 精确值');
+  assert.equal(Number(fbNet.ev.estimate.toFixed(1)), fbNet.ev.estimate);
+  console.log('OK EV evaluation / record / stats checks');
+}
+
+/* ---------- negative EV mistake book ---------- */
+
+{
+  const {
+    isMistakeHand,
+    mistakeLoss,
+    getMistakeHands,
+    sortMistakes,
+    summarizeMistakes,
+    summarizeMistakesByTag,
+    MISTAKE_SORT_OPTIONS,
+  } = await import('../src/storage/mistakes.js');
+
+  assert.deepEqual(MISTAKE_SORT_OPTIONS.map((o) => o.id), ['loss', 'time', 'tag']);
+
+  const mistakeRows = [
+    { id: 'm1', timestamp: '2026-12-01T10:00:00.000Z', tag: '翻前放宽', evSign: '-', evEstimate: -1.5, evResult: -1, corrected: false },
+    { id: 'm2', timestamp: '2026-12-03T10:00:00.000Z', tag: 'bluff 失控', evSign: '-', evEstimate: -4.0, evResult: -2, corrected: true },
+    { id: 'm3', timestamp: '2026-12-02T10:00:00.000Z', tag: '翻前放宽', evSign: '-', evEstimate: -0.5, evResult: 1.5 },
+    { id: 'p1', timestamp: '2026-12-04T10:00:00.000Z', tag: null, evSign: '+', evEstimate: 0.6, evResult: 2 },
+    { id: 'm4', timestamp: '2026-12-05T10:00:00.000Z', tag: null, evSign: '-', evEstimate: null, evResult: 0 },
+  ];
+
+  assert.equal(isMistakeHand(mistakeRows[0]), true, 'evSign - is a mistake');
+  assert.equal(isMistakeHand(mistakeRows[1]), true, 'negative ev with corrected true is still a mistake');
+  assert.equal(isMistakeHand(mistakeRows[3]), false, 'positive ev is not a mistake');
+  assert.equal(isMistakeHand(mistakeRows[4]), true, 'evSign - without estimate still counts');
+  assert.equal(isMistakeHand({ evSign: '+', evEstimate: -0.2 }), true, 'negative estimate counts');
+  assert.equal(mistakeLoss(mistakeRows[1]), 4);
+  assert.equal(mistakeLoss(mistakeRows[4]), 0);
+
+  const allMistakes = getMistakeHands(mistakeRows);
+  assert.equal(allMistakes.length, 4);
+  assert.deepEqual(sortMistakes(allMistakes, 'loss').map((h) => h.id), ['m2', 'm1', 'm3', 'm4']);
+  assert.deepEqual(sortMistakes(allMistakes, 'time').map((h) => h.id), ['m4', 'm2', 'm3', 'm1']);
+  assert.deepEqual(sortMistakes(allMistakes, 'tag').map((h) => h.id), ['m1', 'm3', 'm2', 'm4']);
+
+  const uncorrectedMistakes = getMistakeHands(mistakeRows, { onlyUncorrected: true });
+  assert.deepEqual(uncorrectedMistakes.map((h) => h.id).sort(), ['m1', 'm3', 'm4']);
+  const mistakeSum = summarizeMistakes(allMistakes);
+  assert.equal(mistakeSum.count, 4);
+  assert.equal(mistakeSum.loss, 6);
+  assert.equal(mistakeSum.correctedCount, 1);
+
+  const mistakeGroups = summarizeMistakesByTag(allMistakes);
+  assert.deepEqual(mistakeGroups.map((g) => g.tag), ['翻前放宽', 'bluff 失控', '无标签']);
+  assert.equal(mistakeGroups[0].count, 2);
+  assert.equal(mistakeGroups[0].loss, 2);
+  assert.equal(mistakeGroups[0].correctedCount, 0);
+  assert.equal(mistakeGroups[1].count, 1);
+  assert.equal(mistakeGroups[1].loss, 4);
+  assert.equal(mistakeGroups[1].correctedCount, 1);
+  assert.equal(mistakeGroups[2].count, 1);
+  assert.equal(mistakeGroups[2].loss, 0);
+
+  const freshMistake = {
+    id: 'm5',
+    timestamp: '2026-12-06T10:00:00.000Z',
+    tag: 'bluff 失控',
+    evSign: '-',
+    evEstimate: -2,
+    evResult: -2,
+    corrected: false,
+  };
+  const repeatedMistakes = [...mistakeRows, freshMistake];
+  assert.equal(
+    repeatedMistakes.find((h) => h.id === 'm2').corrected,
+    true,
+    'old corrected hand stays corrected after a repeat mistake with the same tag',
+  );
+  assert.equal(
+    getMistakeHands(repeatedMistakes, { onlyUncorrected: true }).some((h) => h.id === 'm2'),
+    false,
+  );
+  assert.equal(
+    getMistakeHands(repeatedMistakes, { onlyUncorrected: true }).some((h) => h.id === 'm5'),
+    true,
+  );
+
+  const mistakeGame = synthGame({
+    heroSeat: 0,
+    potFinal: 1.5,
+    heroCommitted: 0,
+    heroHistory: [
+      { street: 'preflop', type: 'raise', amount: 2.5, toCall: 1, potBefore: 1.5, strength: 30, facingBet: true, facingRaise: false },
+    ],
+  });
+  const mistakeFb = buildFeedback(mistakeGame, 'mistake test');
+  const mistakeRec = buildHandRecord(mistakeGame, 'mistake test', mistakeFb);
+  assert.equal(mistakeRec.corrected, false, 'new record carries corrected=false');
+  assert.equal(mistakeRec.tagInfo.rule, mistakeFb.tagInfo.rule);
+  assert.ok(handsToJSON([{ ...mistakeRec, corrected: true }]).includes('"corrected": true'));
+  const mistakeCsvHead = handsToCSV([mistakeRec]).split('\r\n')[0];
+  assert.ok(mistakeCsvHead.includes('corrected'), 'CSV header includes corrected');
+  assert.ok(handsToCSV([{ ...mistakeRec, corrected: true }]).includes('"true"'));
+  console.log('OK mistake book / corrected export checks');
 }

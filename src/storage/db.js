@@ -44,13 +44,43 @@ export async function saveHand(hand) {
   });
 }
 
+export async function setHandCorrected(id, corrected) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    let found = false;
+    const req = store.get(id);
+    req.onsuccess = () => {
+      if (!req.result) return;
+      found = true;
+      store.put({ ...req.result, corrected: !!corrected });
+    };
+    tx.oncomplete = () => {
+      db.close();
+      resolve(found);
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error || new Error('更新已纠正标记失败'));
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error || new Error('更新已纠正标记被中止'));
+    };
+  });
+}
+
 export async function getAllHands() {
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly');
     const req = tx.objectStore(STORE).getAll();
     req.onsuccess = () => {
-      const rows = Array.isArray(req.result) ? req.result.slice() : [];
+      const rows = (Array.isArray(req.result) ? req.result : []).map((row) => ({
+        ...row,
+        corrected: !!row.corrected,
+      }));
       rows.sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')));
       db.close();
       resolve(rows);

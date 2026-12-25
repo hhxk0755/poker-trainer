@@ -23,7 +23,12 @@ export function buildHandRecord(game, judgment, feedback) {
     freq: feedback?.freq ?? null,
     freqLabel: feedback?.freqLabel || '',
     tag: feedback?.tag || null,
+    tagInfo: feedback?.tagInfo || null,
+    evSign: feedback?.ev?.sign || null,
+    evEstimate: feedback?.ev?.estimate ?? null,
+    evResult: feedback?.ev?.result ?? null,
     potFinal: game.potFinal,
     handOverReason: game.handOverReason,
+    corrected: false,
   };
 }

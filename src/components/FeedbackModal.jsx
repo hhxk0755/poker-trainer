@@ -1,9 +1,25 @@
 import { POSITION_DIR_TEXT } from '../game/reference.js';
 
+function fmtEv(value) {
+  const sign = value >= 0 ? '+' : '-';
+  return `${sign}${Math.abs(value).toFixed(1)}`;
+}
+
 export function FeedbackModal({ feedback, judgment, onNext, onClose }) {
   const fb = feedback;
   const adj = fb.tableSizeAdjust;
   const posDirLabel = POSITION_DIR_TEXT[fb.positionDir] || fb.positionDir;
+  const ev = fb.ev;
+  const evTone = ev
+    ? ev.directionText === '接近 0（中性）'
+      ? 'neutral'
+      : ev.sign === '+'
+        ? 'pos'
+        : 'neg'
+    : '';
+  const evResult = ev
+    ? `${ev.result > 0 ? '+' : ''}${Number(ev.result).toFixed(2).replace(/\.?0+$/, '')}bb`
+    : '';
 
   return (
     <div className="modal-backdrop">
@@ -41,6 +57,22 @@ export function FeedbackModal({ feedback, judgment, onNext, onClose }) {
           <div className="fb-label">频率</div>
           <div className="fb-text">{fb.freqLine}</div>
         </div>
+
+        {ev && (
+          <div className={`fb-block fb-ev fb-ev-${evTone}`}>
+            <div className="fb-ev-head">
+              <span className="fb-label">EV 评估</span>
+              <span className={`fb-ev-badge ${evTone}`}>{ev.directionText}</span>
+            </div>
+            <div className="fb-ev-main">
+              <span className={`fb-ev-estimate ${evTone}`}>{fmtEv(ev.estimate)}bb</span>
+              <span className="fb-ev-result">实际结果 {evResult}</span>
+            </div>
+            <div className="fb-ev-compare">{ev.compareLine}</div>
+            <div className="fb-text fb-ev-reason">{ev.reason}</div>
+            <div className="fb-ev-note">{ev.note}</div>
+          </div>
+        )}
 
         {fb.sizing && (
           <div className="fb-block">

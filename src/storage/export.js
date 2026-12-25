@@ -14,8 +14,12 @@ const CSV_COLUMNS = [
   'direction',
   'tag',
   'freq',
+  'evSign',
+  'evEstimate',
+  'evResult',
   'potFinal',
   'handOverReason',
+  'corrected',
 ];
 
 function csvCell(value) {

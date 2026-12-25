@@ -1,5 +1,7 @@
 export const DISCLAIMER = '方向性建议，精确频率需 solver 验证';
 
+export const EV_NOTE = '方向性估算，非 solver 精确值';
+
 export const DIRECTIONS = {
   TIGHTER: '更紧',
   WIDER: '更宽',

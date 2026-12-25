@@ -1,5 +1,6 @@
 import {
   DISCLAIMER,
+  EV_NOTE,
   DIRECTIONS,
   POSTFLOP_DIRECTIONS,
   POSTFLOP_POSITION_DIRECTIONS,
@@ -41,6 +42,78 @@ export function summarizeResult(game) {
 
 function round1(n) {
   return Math.round(n * 10) / 10;
+}
+
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+const EV_NEGATIVE_SEVERITY = {
+  '翻前放宽': 1,
+  '跟注过多': 1,
+  'bluff 失控': 1.1,
+  '深筹码乱打': 1.25,
+  '局选错': 1.05,
+};
+
+const EV_TAG_REASONS = {
+  '翻前放宽': '早位用低于开池门槛的牌开池，长期容易被后位压制，属于负 EV 决策。',
+  '跟注过多': '面对下注跟注偏多且包含弱牌，长期会持续失血，属于负 EV 决策。',
+  'bluff 失控': '对弃牌率低的对手诈唬，长期难以盈利，属于负 EV 决策。',
+  '深筹码乱打': '200bb 深度卷入大底池，波动与损失被放大，属于负 EV 决策。',
+  '局选错': '多鱼局用弱牌主动加注，方向偏离，属于负 EV 决策。',
+};
+
+function buildEvEvaluation({ hh, tag, direction, potFinal, heroNet }) {
+  if (!hh || !hh.length) return null;
+
+  const result = round2(heroNet);
+  const resultText = `${result > 0 ? '+' : ''}${fmtBb(result)}bb`;
+
+  let estimate;
+  let directionText;
+  let reason;
+
+  if (tag && EV_NEGATIVE_SEVERITY[tag]) {
+    const severity = EV_NEGATIVE_SEVERITY[tag];
+    const raw = (1.0 + Math.max(0, potFinal) / 10) * severity;
+    estimate = -Math.round(Math.min(8, raw) * 10) / 10;
+    directionText = '负 EV';
+    reason =
+      EV_TAG_REASONS[tag] || `这手触发了「${tag}」错误标签，按方向性模型属于负 EV 决策。`;
+  } else if (tag) {
+    estimate = -1.0;
+    directionText = '负 EV';
+    reason = `这手触发了「${tag}」错误标签，按方向性模型属于负 EV 决策。`;
+  } else if (direction === DIRECTIONS.WIDER || direction === DIRECTIONS.TIGHTER) {
+    estimate = direction === DIRECTIONS.WIDER ? 0.2 : -0.2;
+    directionText = '接近 0（中性）';
+    reason =
+      direction === DIRECTIONS.WIDER
+        ? '这手参考方向偏宽，说明当前略偏紧、漏掉了一些小机会，但未触发错误标签，影响有限。'
+        : '这手参考方向偏紧，说明当前略偏松，但未触发错误标签，影响有限。';
+  } else {
+    const raw = 0.3 + Math.max(0, potFinal) / 20;
+    estimate = Math.round(Math.min(1.0, Math.max(0.3, raw)) * 10) / 10;
+    directionText = '正 EV';
+    reason = '打法方向与参考基本一致，没有触发错误标签，长期略偏正 EV。';
+  }
+
+  const sign = estimate >= 0 ? '+' : '-';
+  const estimateText = `${sign}${Math.abs(estimate).toFixed(1)}bb`;
+  const compareLine = `决策 EV vs 实际结果：${estimateText} vs ${resultText}`;
+
+  return {
+    sign,
+    estimate,
+    directionText,
+    reason,
+    note: EV_NOTE,
+    result,
+    resultText,
+    compareLine,
+    compare: compareLine,
+  };
 }
 
 function analyzeSizing(hh) {
@@ -435,6 +508,18 @@ export function buildFeedback(game, judgment) {
     ...(inPosition ? POSTFLOP_POSITION_DIRECTIONS.ip : POSTFLOP_POSITION_DIRECTIONS.oop),
   };
 
+  const heroWon = (game.winners || [])
+    .filter((w) => w.seat === game.heroSeat)
+    .reduce((a, w) => a + (Number(w.amount) || 0), 0);
+  const heroNet = heroWon - (Number(hero.committed) || 0);
+  const ev = buildEvEvaluation({
+    hh,
+    tag,
+    direction,
+    potFinal: Number(game.potFinal) || 0,
+    heroNet,
+  });
+
   return {
     direction,
     directionLine,
@@ -445,6 +530,7 @@ export function buildFeedback(game, judgment) {
     disclaimer: DISCLAIMER,
     tag,
     tagLine,
+    ev,
     tagInfo: tagDef
       ? { id: tagDef.id, label: tagDef.label, priority: tagDef.priority, rule: tagDef.rule }
       : null,

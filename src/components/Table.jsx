@@ -2,7 +2,7 @@ import { Card } from './Card.jsx';
 import { Seat } from './Seat.jsx';
 import { fmtBb, totalPot } from '../game/engine.js';
 
-export function Table({ game }) {
+export function Table({ game, bubble }) {
   const pot = totalPot(game);
   const n = game.players.length;
   const slots = Array.from({ length: n }, (_, i) => i);
@@ -38,6 +38,7 @@ export function Table({ game }) {
           />
         );
       })}
+      {bubble && <div className={`action-bubble slot-${(bubble.seat - game.heroSeat + n) % n}`}>{bubble.text}</div>}
     </div>
   );
 }
