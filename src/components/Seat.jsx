@@ -22,7 +22,14 @@ export function Seat({ player, slot, isDealer, isActing, winner, showBet }) {
       {isDealer && <span className="dealer-btn">D</span>}
       <div className="seat-cards">
         {player.hole.map((c, i) => (
-          <Card key={i} card={c} hidden={!showCards} small={!player.isHero} />
+          <Card
+            key={i}
+            card={c}
+            hidden={!showCards}
+            small={!player.isHero}
+            className="deal-card"
+            style={{ animationDelay: `${slot * 80 + i * 40}ms` }}
+          />
         ))}
       </div>
       <div className="seat-meta">
@@ -42,9 +49,9 @@ export function Seat({ player, slot, isDealer, isActing, winner, showBet }) {
         </div>
       )}
       {showBet && player.allIn && !player.folded ? (
-        <div className="seat-bet">全下</div>
+        <div className="seat-bet" key="allin">全下</div>
       ) : showBet && player.bet > 0 && !player.folded ? (
-        <div className="seat-bet">下注 {fmtBb(player.bet)}bb</div>
+        <div className="seat-bet" key={`bet-${player.bet}`}>下注 {fmtBb(player.bet)}bb</div>
       ) : null}
       {winner ? <div className="seat-win">+{fmtBb(winner.amount)}bb</div> : null}
     </div>

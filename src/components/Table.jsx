@@ -19,7 +19,16 @@ export function Table({ game, bubble }) {
         </div>
         <div className="board">
           {[0, 1, 2, 3, 4].map((i) =>
-            game.board[i] ? <Card key={i} card={game.board[i]} /> : <div key={i} className="card-empty" />,
+            game.board[i] ? (
+              <Card
+                key={i}
+                card={game.board[i]}
+                className="board-card"
+                style={{ animationDelay: i < 3 ? `${i * 60}ms` : '0ms' }}
+              />
+            ) : (
+              <div key={i} className="card-empty" />
+            ),
           )}
         </div>
       </div>
@@ -28,7 +37,7 @@ export function Table({ game, bubble }) {
         const p = game.players[seatIdx];
         return (
           <Seat
-            key={seatIdx}
+            key={`${game.handId}-${seatIdx}`}
             player={p}
             slot={slot}
             isDealer={p.position === 'BTN'}
