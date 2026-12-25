@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>BGM 候选试听</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: #07110d; color: #e9f3ee; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  p.sub { color: #8fb0a3; font-size: 12px; margin: 0 0 14px; }
+  .card { background: rgba(255,255,255,0.04); border: 1px solid rgba(242,193,78,0.25); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row .name { font-weight: 700; font-size: 14px; }
+  .row .desc { color: #8fb0a3; font-size: 11.5px; margin-top: 2px; }
+  .row .grow { flex: 1; }
+  button { border: 0; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .play { background: #1e5c46; color: #e9f3ee; }
+  .play.on { background: #f2c14e; color: #14201a; }
+  .pick { background: #2a2a2a; color: #9ad6c0; border: 1px solid rgba(242,193,78,0.35); }
+  .pick.on { background: #f2c14e; color: #14201a; border-color: #f2c14e; }
+  .bar { height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0%; background: #6ee7b7; transition: width .1s linear; }
+  .foot { position: sticky; bottom: 0; background: #07110d; padding: 10px 0 4px; display: flex; gap: 8px; align-items: center; }
+  #status { color: #f2c14e; font-size: 12.5px; flex: 1; }
+  .hint { color: #6b8f82; font-size: 11px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>BGM 候选试听</h1>
+<p class="sub">点「试听」播放约 12 秒；听中意的点「就选这个」。</p>
+<div id="list"></div>
+<div class="foot">
+  <div id="status">还没选</div>
+  <button class="pick" id="copyBtn" style="display:none">复制选择</button>
+</div>
+<div class="hint">注：全部是 Web Audio 实时合成，无音频文件。</div>
+
+<script>
+/* ---------- 简易合成引擎 ---------- */
+let ctx = null;
+let current = null; // { id, nodes, timer, stopAt }
+function ensureCtx() {
+  if (!ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
+    if (ctx.state === 'suspended') ctx.resume();
+  }
+  return ctx;
+}
+
+/* 每个候选：事件数组（t 秒, freq, dur, type, gain, shape, slideTo, attack, release）+ loop 长度 + 滤波 */
+const CANDS = [
+  {
+    id: 'C1', name: '低音铺底（安静）', desc: '深沉长音，几乎没有节奏',
+    filterFreq: 800, volume: 0.16, loop: 3.0,
+    events: [
+      { t: 0, freq: 55, dur: 3.4, type: 'sine', gain: 0.5, shape: 'pad', attack: 0.8, release: 1.2 },
+      { t: 0, freq: 110, dur: 3.2, type: 'sine', gain: 0.38, shape: 'pad', attack: 0.9, release: 1.1 },
+      { t: 0.4, freq: 164.81, dur: 2.6, type: 'triangle', gain: 0.14, shape: 'pad', attack: 0.9, release: 1.1 },
+      { t: 1.4, freq: 329.63, dur: 1.5, type: 'sine', gain: 0.07, shape: 'pad', attack: 0.5, release: 0.7 },
+    ],
+    altEvents: [
+      { t: 0, freq: 49, dur: 3.4, type: 'sine', gain: 0.5, shape: 'pad', attack: 0.8, release: 1.2 },
+      { t: 0, freq: 98, dur: 3.2, type: 'sine', gain: 0.36, shape: 'pad', attack: 0.9, release: 1.1 },
+      { t: 0.5, freq: 146.83, dur: 2.5, type: 'triangle', gain: 0.14, shape: 'pad', attack: 0.9, release: 1.1 },
+      { t: 1.5, freq: 293.66, dur: 1.4, type: 'sine', gain: 0.06, shape: 'pad', attack: 0.5, release: 0.7 },
+    ],
+  },
+  {
+    id: 'C2', name: '爵士小调（慢）', desc: '稀疏的旋律，像咖啡馆里的轻爵士',
+    filterFreq: 2600, volume: 0.15, loop: 4.0,
+    events: [
+      { t: 0, freq: 130.81, dur: 1.2, type: 'triangle', gain: 0.4, shape: 'pad', attack: 0.05, release: 0.4 },
+      { t: 1.5, freq: 164.81, dur: 1.0, type: 'triangle', gain: 0.34, shape: 'pad', attack: 0.05, release: 0.4 },
+      { t: 2.5, freq: 196.0, dur: 1.2, type: 'triangle', gain: 0.36, shape: 'pad', attack: 0.05, release: 0.4 },
+      { t: 0.6, freq: 261.63, dur: 0.5, type: 'sine', gain: 0.16 },
+      { t: 2.0, freq: 329.63, dur: 0.5, type: 'sine', gain: 0.14 },
+      { t: 3.0, freq: 392.0, dur: 0.6, type: 'sine', gain: 0.12 },
+    ],
+    altEvents: [
+      { t: 0, freq: 110.0, dur: 1.2, type: 'triangle', gain: 0.38, shape: 'pad', attack: 0.05, release: 0.4 },
+      { t: 1.5, freq: 146.83, dur: 1.0, type: 'triangle', gain: 0.32, shape: 'pad', attack: 0.05, release: 0.4 },
+      { t: 2.5, freq: 164.81, dur: 1.2, type: 'triangle', gain: 0.34, shape: 'pad', attack: 0.05, release: 0.4 },
+      { t: 0.6, freq: 246.94, dur: 0.5, type: 'sine', gain: 0.15 },
+      { t: 2.0, freq: 293.66, dur: 0.5, type: 'sine', gain: 0.13 },
+      { t: 3.0, freq: 369.99, dur: 0.6, type: 'sine', gain: 0.11 },
+    ],
+  },
+  {
+    id: 'C3', name: '轻节拍（groove）', desc: '低音律动 + 轻微踩镲',
+    filterFreq: 2400, volume: 0.15, loop: 2.0,
+    events: [
+      { t: 0, freq: 55, dur: 0.3, type: 'triangle', gain: 0.55 },
+      { t: 0.5, freq: 55, dur: 0.18, type: 'triangle', gain: 0.38 },
+      { t: 0.75, freq: 65.41, dur: 0.18, type: 'triangle', gain: 0.34 },
+      { t: 1.0, freq: 82.41, dur: 0.3, type: 'triangle', gain: 0.52 },
+      { t: 1.5, freq: 73.42, dur: 0.18, type: 'triangle', gain: 0.38 },
+      { t: 1.75, freq: 55, dur: 0.18, type: 'triangle', gain: 0.3 },
+      { t: 0.25, freq: 2200, dur: 0.022, type: 'triangle', gain: 0.1 },
+      { t: 0.75, freq: 2200, dur: 0.022, type: 'triangle', gain: 0.08 },
+      { t: 1.25, freq: 2200, dur: 0.022, type: 'triangle', gain: 0.1 },
+      { t: 1.75, freq: 2400, dur: 0.022, type: 'triangle', gain: 0.08 },
+      { t: 0.25, freq: 164.81, dur: 0.5, type: 'sine', gain: 0.13, shape: 'pad', attack: 0.08, release: 0.25 },
+      { t: 1.25, freq: 130.81, dur: 0.55, type: 'sine', gain: 0.13, shape: 'pad', attack: 0.08, release: 0.28 },
+    ],
+    altEvents: [
+      { t: 0, freq: 87.31, dur: 0.3, type: 'triangle', gain: 0.52 },
+      { t: 0.5, freq: 87.31, dur: 0.18, type: 'triangle', gain: 0.36 },
+      { t: 0.75, freq: 98.0, dur: 0.18, type: 'triangle', gain: 0.32 },
+      { t: 1.0, freq: 98.0, dur: 0.3, type: 'triangle', gain: 0.5 },
+      { t: 1.5, freq: 110.0, dur: 0.18, type: 'triangle', gain: 0.36 },
+      { t: 1.75, freq: 87.31, dur: 0.18, type: 'triangle', gain: 0.3 },
+      { t: 0.25, freq: 2400, dur: 0.022, type: 'triangle', gain: 0.09 },
+      { t: 0.75, freq: 2400, dur: 0.022, type: 'triangle', gain: 0.07 },
+      { t: 1.25, freq: 2400, dur: 0.022, type: 'triangle', gain: 0.09 },
+      { t: 1.75, freq: 2600, dur: 0.022, type: 'triangle', gain: 0.07 },
+    ],
+  },
+  {
+    id: 'C4', name: '紧张（快节奏）', desc: '更快更密，像比赛读出牌',
+    filterFreq: 3200, volume: 0.14, loop: 1.5,
+    events: [
+      { t: 0, freq: 110, dur: 0.12, type: 'square', gain: 0.2 },
+      { t: 0.375, freq: 110, dur: 0.12, type: 'square', gain: 0.18 },
+      { t: 0.75, freq: 146.83, dur: 0.12, type: 'square', gain: 0.2 },
+      { t: 1.125, freq: 110, dur: 0.12, type: 'square', gain: 0.18 },
+      { t: 0, freq: 220, dur: 0.06, type: 'triangle', gain: 0.1 },
+      { t: 0.375, freq: 220, dur: 0.06, type: 'triangle', gain: 0.09 },
+      { t: 0.75, freq: 261.63, dur: 0.06, type: 'triangle', gain: 0.1 },
+      { t: 1.125, freq: 220, dur: 0.06, type: 'triangle', gain: 0.09 },
+    ],
+    altEvents: [
+      { t: 0, freq: 130.81, dur: 0.12, type: 'square', gain: 0.2 },
+      { t: 0.375, freq: 130.81, dur: 0.12, type: 'square', gain: 0.18 },
+      { t: 0.75, freq: 164.81, dur: 0.12, type: 'square', gain: 0.2 },
+      { t: 1.125, freq: 130.81, dur: 0.12, type: 'square', gain: 0.18 },
+      { t: 0, freq: 261.63, dur: 0.06, type: 'triangle', gain: 0.1 },
+      { t: 0.375, freq: 261.63, dur: 0.06, type: 'triangle', gain: 0.09 },
+      { t: 0.75, freq: 329.63, dur: 0.06, type: 'triangle', gain: 0.1 },
+      { t: 1.125, freq: 261.63, dur: 0.06, type: 'triangle', gain: 0.09 },
+    ],
+  },
+  {
+    id: 'C5', name: '电影感弦乐（慢）', desc: '长音铺底 + 高音点缀',
+    filterFreq: 1800, volume: 0.15, loop: 4.5,
+    events: [
+      { t: 0, freq: 55, dur: 4.6, type: 'sawtooth', gain: 0.22, shape: 'pad', attack: 1.2, release: 1.5 },
+      { t: 0, freq: 82.41, dur: 4.4, type: 'sawtooth', gain: 0.18, shape: 'pad', attack: 1.2, release: 1.5 },
+      { t: 0.2, freq: 110, dur: 4.2, type: 'triangle', gain: 0.16, shape: 'pad', attack: 1.0, release: 1.4 },
+      { t: 1.8, freq: 329.63, dur: 1.6, type: 'sine', gain: 0.08, shape: 'pad', attack: 0.4, release: 0.8 },
+      { t: 3.0, freq: 392.0, dur: 1.3, type: 'sine', gain: 0.07, shape: 'pad', attack: 0.4, release: 0.7 },
+    ],
+    altEvents: [
+      { t: 0, freq: 49, dur: 4.6, type: 'sawtooth', gain: 0.22, shape: 'pad', attack: 1.2, release: 1.5 },
+      { t: 0, freq: 73.42, dur: 4.4, type: 'sawtooth', gain: 0.18, shape: 'pad', attack: 1.2, release: 1.5 },
+      { t: 0.2, freq: 98, dur: 4.2, type: 'triangle', gain: 0.16, shape: 'pad', attack: 1.0, release: 1.4 },
+      { t: 1.8, freq: 293.66, dur: 1.6, type: 'sine', gain: 0.08, shape: 'pad', attack: 0.4, release: 0.8 },
+      { t: 3.0, freq: 349.23, dur: 1.3, type: 'sine', gain: 0.07, shape: 'pad', attack: 0.4, release: 0.7 },
+    ],
+  },
+  {
+    id: 'C6', name: '八音盒（轻）', desc: '高音小铃铛，清新轻快',
+    filterFreq: 3600, volume: 0.16, loop: 3.0,
+    events: [
+      { t: 0, freq: 523.25, dur: 0.4, type: 'sine', gain: 0.2 },
+      { t: 0.4, freq: 659.25, dur: 0.4, type: 'sine', gain: 0.18 },
+      { t: 0.8, freq: 783.99, dur: 0.4, type: 'sine', gain: 0.2 },
+      { t: 1.2, freq: 659.25, dur: 0.4, type: 'sine', gain: 0.18 },
+      { t: 1.6, freq: 523.25, dur: 0.4, type: 'sine', gain: 0.2 },
+      { t: 2.0, freq: 587.33, dur: 0.4, type: 'sine', gain: 0.19 },
+      { t: 2.4, freq: 659.25, dur: 0.4, type: 'sine', gain: 0.18 },
+      { t: 0, freq: 130.81, dur: 1.5, type: 'triangle', gain: 0.22, shape: 'pad', attack: 0.1, release: 0.4 },
+      { t: 1.5, freq: 146.83, dur: 1.5, type: 'triangle', gain: 0.22, shape: 'pad', attack: 0.1, release: 0.4 },
+    ],
+    altEvents: [
+      { t: 0, freq: 440, dur: 0.4, type: 'sine', gain: 0.2 },
+      { t: 0.4, freq: 523.25, dur: 0.4, type: 'sine', gain: 0.18 },
+      { t: 0.8, freq: 659.25, dur: 0.4, type: 'sine', gain: 0.2 },
+      { t: 1.2, freq: 523.25, dur: 0.4, type: 'sine', gain: 0.18 },
+      { t: 1.6, freq: 440, dur: 0.4, type: 'sine', gain: 0.2 },
+      { t: 2.0, freq: 493.88, dur: 0.4, type: 'sine', gain: 0.19 },
+      { t: 2.4, freq: 523.25, dur: 0.4, type: 'sine', gain: 0.18 },
+      { t: 0, freq: 110, dur: 1.5, type: 'triangle', gain: 0.22, shape: 'pad', attack: 0.1, release: 0.4 },
+      { t: 1.5, freq: 123.47, dur: 1.5, type: 'triangle', gain: 0.22, shape: 'pad', attack: 0.1, release: 0.4 },
+    ],
+  },
+  {
+    id: 'C7', name: '电子合成（中速）', desc: '方波低音 + 合成和弦，像游戏 BGM',
+    filterFreq: 3000, volume: 0.14, loop: 2.0,
+    events: [
+      { t: 0, freq: 65.41, dur: 0.5, type: 'square', gain: 0.16 },
+      { t: 0.5, freq: 65.41, dur: 0.25, type: 'square', gain: 0.13 },
+      { t: 1.0, freq: 73.42, dur: 0.5, type: 'square', gain: 0.16 },
+      { t: 1.5, freq: 87.31, dur: 0.4, type: 'square', gain: 0.14 },
+      { t: 0, freq: 130.81, dur: 0.9, type: 'triangle', gain: 0.12, shape: 'pad', attack: 0.02, release: 0.2 },
+      { t: 1.0, freq: 146.83, dur: 0.9, type: 'triangle', gain: 0.12, shape: 'pad', attack: 0.02, release: 0.2 },
+      { t: 0.25, freq: 523.25, dur: 0.15, type: 'sine', gain: 0.08 },
+      { t: 1.25, freq: 587.33, dur: 0.15, type: 'sine', gain: 0.08 },
+    ],
+    altEvents: [
+      { t: 0, freq: 55, dur: 0.5, type: 'square', gain: 0.16 },
+      { t: 0.5, freq: 55, dur: 0.25, type: 'square', gain: 0.13 },
+      { t: 1.0, freq: 65.41, dur: 0.5, type: 'square', gain: 0.16 },
+      { t: 1.5, freq: 73.42, dur: 0.4, type: 'square', gain: 0.14 },
+      { t: 0, freq: 110, dur: 0.9, type: 'triangle', gain: 0.12, shape: 'pad', attack: 0.02, release: 0.2 },
+      { t: 1.0, freq: 130.81, dur: 0.9, type: 'triangle', gain: 0.12, shape: 'pad', attack: 0.02, release: 0.2 },
+      { t: 0.25, freq: 440, dur: 0.15, type: 'sine', gain: 0.08 },
+      { t: 1.25, freq: 523.25, dur: 0.15, type: 'sine', gain: 0.08 },
+    ],
+  },
+  {
+    id: 'C8', name: '鼓点 + 低音（重）', desc: '脚步感鼓点，像比赛节奏',
+    filterFreq: 2800, volume: 0.14, loop: 2.0,
+    events: [
+      { t: 0, freq: 80, slideTo: 40, dur: 0.14, type: 'sine', gain: 0.5 },
+      { t: 0.5, freq: 80, slideTo: 40, dur: 0.1, type: 'sine', gain: 0.32 },
+      { t: 1.0, freq: 80, slideTo: 40, dur: 0.14, type: 'sine', gain: 0.5 },
+      { t: 1.5, freq: 80, slideTo: 40, dur: 0.1, type: 'sine', gain: 0.32 },
+      { t: 0.25, freq: 2200, dur: 0.03, type: 'triangle', gain: 0.12 },
+      { t: 0.75, freq: 2200, dur: 0.03, type: 'triangle', gain: 0.1 },
+      { t: 1.25, freq: 2200, dur: 0.03, type: 'triangle', gain: 0.12 },
+      { t: 1.75, freq: 2200, dur: 0.03, type: 'triangle', gain: 0.1 },
+      { t: 0, freq: 55, dur: 1.0, type: 'triangle', gain: 0.28, shape: 'pad', attack: 0.05, release: 0.3 },
+      { t: 1.0, freq: 65.41, dur: 1.0, type: 'triangle', gain: 0.28, shape: 'pad', attack: 0.05, release: 0.3 },
+    ],
+    altEvents: [
+      { t: 0, freq: 80, slideTo: 40, dur: 0.14, type: 'sine', gain: 0.5 },
+      { t: 0.5, freq: 80, slideTo: 40, dur: 0.1, type: 'sine', gain: 0.32 },
+      { t: 1.0, freq: 80, slideTo: 40, dur: 0.14, type: 'sine', gain: 0.5 },
+      { t: 1.5, freq: 80, slideTo: 40, dur: 0.1, type: 'sine', gain: 0.32 },
+      { t: 0.25, freq: 2400, dur: 0.03, type: 'triangle', gain: 0.11 },
+      { t: 0.75, freq: 2400, dur: 0.03, type: 'triangle', gain: 0.09 },
+      { t: 1.25, freq: 2400, dur: 0.03, type: 'triangle', gain: 0.11 },
+      { t: 1.75, freq: 2400, dur: 0.03, type: 'triangle', gain: 0.09 },
+      { t: 0, freq: 73.42, dur: 1.0, type: 'triangle', gain: 0.28, shape: 'pad', attack: 0.05, release: 0.3 },
+      { t: 1.0, freq: 87.31, dur: 1.0, type: 'triangle', gain: 0.28, shape: 'pad', attack: 0.05, release: 0.3 },
+    ],
+  },
+];
+
+function stopCurrent() {
+  if (!current) return;
+  clearTimeout(current.timer);
+  for (const n of current.nodes) {
+    try { n.osc.stop(); n.osc.disconnect(); n.gain.disconnect(); } catch (e) {}
+  }
+  try { current.bus.disconnect(); } catch (e) {}
+  if (current.filter) try { current.filter.disconnect(); } catch (e) {}
+  current = null;
+  updateBars();
+}
+
+function playBgm(cand) {
+  stopCurrent();
+  const c = ensureCtx();
+  const t0 = c.currentTime + 0.05;
+  const filter = c.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = cand.filterFreq;
+  filter.Q.value = 0.7;
+  const bus = c.createGain();
+  bus.gain.setValueAtTime(0.0001, t0);
+  bus.gain.linearRampToValueAtTime(cand.volume, t0 + 0.8);
+  filter.connect(bus);
+  bus.connect(c.destination);
+  const cur = { id: cand.id, nodes: [], timer: null, bus, filter, start: t0, loop: cand.loop, variation: 0 };
+  current = cur;
+
+  const scheduleNote = (ev, t) => {
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = ev.type || 'sine';
+    osc.frequency.setValueAtTime(ev.freq, t);
+    if (ev.slideTo) osc.frequency.exponentialRampToValueAtTime(ev.slideTo, t + ev.dur);
+    const dur = Math.max(0.02, ev.dur ?? 0.12);
+    const peak = Math.max(0.0002, ev.gain ?? 0.4);
+    g.gain.setValueAtTime(0.0001, t);
+    if (ev.shape === 'pad') {
+      const atk = Math.min(ev.attack ?? 0.08, dur * 0.5);
+      const rel = Math.min(ev.release ?? 0.2, dur - atk);
+      g.gain.linearRampToValueAtTime(peak, t + atk);
+      g.gain.setValueAtTime(peak, t + dur - rel);
+      g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    } else {
+      const atk = Math.min(ev.attack ?? 0.012, dur * 0.4);
+      g.gain.exponentialRampToValueAtTime(peak, t + atk);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    }
+    osc.connect(g);
+    g.connect(filter);
+    cur.nodes.push({ osc, gain: g });
+    osc.start(t);
+    osc.stop(t + dur + 0.03);
+  };
+
+  const tick = () => {
+    if (current !== cur) return;
+    const events = cur.variation % 2 === 0 ? cand.events : (cand.altEvents || cand.events);
+    const startAt = t0 + cur.variation * cand.loop;
+    for (const ev of events) scheduleNote(ev, startAt + ev.t);
+    cur.variation += 1;
+    const waitMs = Math.max(30, (t0 + cur.variation * cand.loop - c.currentTime - 0.2) * 1000);
+    cur.timer = setTimeout(tick, waitMs);
+  };
+  tick();
+
+  // 自动停止（约 12 秒）
+  setTimeout(() => {
+    if (current === cur) {
+      stopCurrent();
+    }
+  }, 12000);
+
+  // 进度条
+  const bar = document.querySelector(`#bar-${cand.id}`);
+  const step = () => {
+    if (current !== cur) return;
+    const p = Math.min(100, ((c.currentTime - t0) / 12) * 100);
+    if (bar) bar.style.width = p + '%';
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/* ---------- UI ---------- */
+const list = document.getElementById('list');
+const statusEl = document.getElementById('status');
+const copyBtn = document.getElementById('copyBtn');
+let picked = null;
+const playTimer = {};
+
+CANDS.forEach((cand) => {
+  const div = document.createElement('div');
+  div.className = 'card';
+  div.innerHTML = `
+    <div class="row">
+      <div class="grow">
+        <div class="name">${cand.id} · ${cand.name}</div>
+        <div class="desc">${cand.desc}</div>
+      </div>
+      <button class="play" data-play="${cand.id}">试听</button>
+      <button class="pick" data-pick="${cand.id}">就选这个</button>
+    </div>
+    <div class="bar"><i id="bar-${cand.id}"></i></div>
+  `;
+  list.appendChild(div);
+});
+
+list.addEventListener('click', (e) => {
+  const playBtn = e.target.closest('[data-play]');
+  const pickBtn = e.target.closest('[data-pick]');
+  if (playBtn) {
+    const id = playBtn.dataset.play;
+    const cand = CANDS.find((x) => x.id === id);
+    playBgm(cand);
+    // 按钮状态
+    document.querySelectorAll('.play').forEach((b) => b.classList.remove('on'));
+    playBtn.classList.add('on');
+    clearTimeout(playTimer[id]);
+    playTimer[id] = setTimeout(() => {
+      playBtn.classList.remove('on');
+    }, 12000);
+  }
+  if (pickBtn) {
+    const id = pickBtn.dataset.pick;
+    picked = id;
+    document.querySelectorAll('.pick').forEach((b) => b.classList.remove('on'));
+    pickBtn.classList.add('on');
+    statusEl.textContent = '已选：' + id;
+    copyBtn.style.display = 'inline-block';
+  }
+});
+
+copyBtn.addEventListener('click', async () => {
+  if (!picked) return;
+  try {
+    await navigator.clipboard.writeText(picked);
+    copyBtn.textContent = '已复制：' + picked;
+    setTimeout(() => { copyBtn.textContent = '复制选择'; }, 1500);
+  } catch (e) {
+    alert('复制失败，请告诉我你选的是 ' + picked);
+  }
+});
+</script>
+</body>
+</html>
