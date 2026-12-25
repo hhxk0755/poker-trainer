@@ -1854,3 +1854,142 @@ assert.equal(
 
   console.log('OK BGM volume boost / AudioContext unlock regression checks');
 }
+
+/* ---------- probabilistic opponent / dynamic sizing / position factors ---------- */
+
+{
+  const eng = await import('../src/game/engine.js');
+  const refMod = await import('../src/game/reference.js');
+  const {
+    decideOpponent,
+    openRaiseSize,
+    threeBetRaiseSize,
+    valueBetFraction,
+    bluffBetFraction,
+    cbetFraction,
+    postflopRaiseSize,
+  } = eng;
+
+  const withRandom = (value, fn) => {
+    const orig = Math.random;
+    Math.random = () => value;
+    try {
+      return fn();
+    } finally {
+      Math.random = orig;
+    }
+  };
+
+  assert.equal(refMod.getPositionVpipFactor('UTG', 6), 0.8);
+  assert.equal(refMod.getPositionVpipFactor('HJ', 6), 0.8);
+  assert.equal(refMod.getPositionVpipFactor('CO', 6), 1.15);
+  assert.equal(refMod.getPositionVpipFactor('BTN', 6), 1.15);
+  assert.equal(refMod.getPositionVpipFactor('SB', 6), 1.15);
+  assert.equal(refMod.getPositionVpipFactor('BB', 6), 1);
+  assert.deepEqual(refMod.getPositions(8), ['UTG', 'UTG+1', 'MP', 'HJ', 'CO', 'BTN', 'SB', 'BB']);
+  for (const pos of ['UTG', 'UTG+1', 'MP', 'HJ']) {
+    assert.ok(refMod.getPositionVpipFactor(pos, 8) < 1, `8-max early position tightens: ${pos}`);
+  }
+  for (const pos of ['CO', 'BTN', 'SB']) {
+    assert.ok(refMod.getPositionVpipFactor(pos, 8) > 1, `8-max late position widens: ${pos}`);
+  }
+
+  withRandom(0.5, () => {
+    const openUtg = openRaiseSize('UTG', 6);
+    const openBtn = openRaiseSize('BTN', 6);
+    assert.ok(openUtg >= 2.5 && openUtg <= 3.5, 'UTG open within 2.5-3.5bb');
+    assert.ok(openBtn >= 2.5 && openBtn <= 3.5, 'BTN open within 2.5-3.5bb');
+    assert.ok(openBtn > openUtg, 'late position opens larger');
+    assert.ok(openRaiseSize('UTG', 6, 3) <= 3.5, 'open with limpers stays <= 3.5bb');
+
+    const threeBetStrong = threeBetRaiseSize(3, 95);
+    const threeBetWeak = threeBetRaiseSize(3, 30);
+    assert.ok(threeBetStrong >= threeBetWeak, 'stronger hand takes upper 3bet sizing');
+    assert.ok(threeBetStrong / 3 >= 3 && threeBetStrong / 3 <= 4, '3bet is 3-4x open');
+    assert.ok(threeBetWeak / 3 >= 3 && threeBetWeak / 3 <= 4, 'weak 3bet is 3-4x open');
+
+    const raiseStrong = postflopRaiseSize(10, 95);
+    const raiseWeak = postflopRaiseSize(10, 30);
+    assert.ok(raiseStrong > raiseWeak, 'stronger hand raises larger');
+    assert.ok(raiseStrong >= 25 && raiseStrong <= 35, 'postflop raise 2.5-3.5x current bet');
+    assert.ok(raiseWeak >= 25 && raiseWeak <= 35, 'postflop weak raise 2.5-3.5x current bet');
+
+    const valueStrong = valueBetFraction(95);
+    const valueWeak = valueBetFraction(63);
+    assert.ok(valueStrong > valueWeak, 'stronger value bet closer to pot');
+    assert.ok(valueStrong >= 2 / 3 && valueStrong <= 1, 'value bet 2/3-pot to pot');
+    assert.ok(valueWeak >= 2 / 3 && valueWeak <= 1, 'value bet within range');
+
+    const bluff = bluffBetFraction();
+    assert.ok(bluff >= 1 / 3 && bluff <= 1 / 2, 'bluff bet 1/3-1/2 pot');
+    assert.ok(bluff < valueWeak, 'bluff sizing smaller than value sizing');
+
+    const dry = cbetFraction(['Kc', '7d', '2h']);
+    const wet = cbetFraction(['9h', 'Th', 'Jh']);
+    assert.ok(dry >= 1 / 3 && dry <= 1 / 2, 'dry cbet 1/3-1/2 pot');
+    assert.ok(wet >= 1 / 3 && wet <= 1 / 2, 'wet cbet 1/3-1/2 pot');
+    assert.ok(wet > dry, 'wet board cbet larger than dry board');
+  });
+
+  const preflopSpot = (type, position, hole) => {
+    const s = eng.createHand({ heroSeat: 'BB', stackDepth: 100, opponentStyle: type });
+    const p = s.players.find((x) => x.position === position);
+    p.hole = hole;
+    s.actor = p.seat;
+    return s;
+  };
+  const act = (s) => decideOpponent(s, s.players[s.actor]);
+
+  const strongSpot = preflopSpot('pro', 'BTN', ['As', 'Ah']);
+  const strongRaise = withRandom(0, () => act(strongSpot));
+  const strongCall = withRandom(0.999, () => act(strongSpot));
+  assert.equal(strongRaise.type, 'raise', 'strong hand raises on some rolls');
+  assert.equal(strongCall.type, 'call', 'strong hand slow-plays on other rolls');
+
+  const weakSpot = preflopSpot('pro', 'UTG', ['7s', '2h']);
+  const weakBluff = withRandom(0, () => act(weakSpot));
+  const weakFold = withRandom(0.999, () => act(weakSpot));
+  assert.notEqual(weakBluff.type, 'fold', 'weak hand occasionally continues/bluffs');
+  assert.equal(weakFold.type, 'fold', 'weak hand folds on most rolls');
+
+  const utgSpot = preflopSpot('calling-station', 'UTG', ['Qs', 'Jh']);
+  const btnSpot = preflopSpot('calling-station', 'BTN', ['Qs', 'Jh']);
+  const utgAct = withRandom(0.6, () => act(utgSpot));
+  const btnAct = withRandom(0.6, () => act(btnSpot));
+  assert.equal(utgAct.type, 'fold', 'early position tightens open/limp range');
+  assert.equal(btnAct.type, 'call', 'late position widens open/limp range');
+
+  const postflopSpot = preflopSpot('pro', 'BTN', ['Ks', 'Kd']);
+  postflopSpot.street = 'flop';
+  postflopSpot.board = ['2c', '7d', 'Kh'];
+  postflopSpot.currentBet = 0;
+  postflopSpot.minRaiseTo = 1;
+  for (const p of postflopSpot.players) {
+    p.bet = 0;
+    p.hasActed = false;
+  }
+  const strongBet = withRandom(0, () => act(postflopSpot));
+  const strongCheck = withRandom(0.999, () => act(postflopSpot));
+  assert.equal(strongBet.type, 'bet', 'strong postflop hand bets on some rolls');
+  assert.equal(strongCheck.type, 'check', 'strong postflop hand checks (slow-play) on other rolls');
+  assert.ok(
+    strongBet.amount >= (2 / 3) * 1.5 - 0.1 && strongBet.amount <= 1.5 + 0.1,
+    'value bet size 2/3-pot to pot',
+  );
+
+  const mixedActions = new Set();
+  for (let i = 0; i < 20; i++) {
+    withRandom(i / 20, () => mixedActions.add(act(strongSpot).type));
+  }
+  assert.ok(mixedActions.size > 1, 'same opponent + same hand yields varied actions');
+
+  const modalSrc = (await import('node:fs')).readFileSync(
+    new URL('../src/components/FeedbackModal.jsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(modalSrc.includes("'poker-trainer-feedback-mode'"), 'feedback mode preference key');
+  assert.ok(modalSrc.includes('useState(loadPlainMode)'), 'feedback modal defaults to plain mode');
+  assert.ok(modalSrc.includes('localStorage.setItem(FB_MODE_KEY'), 'feedback mode saved to localStorage');
+
+  console.log('OK probabilistic opponent / dynamic sizing / position factor checks');
+}

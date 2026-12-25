@@ -156,6 +156,29 @@ export function isEarlyPosition(pos, tableSize = 6) {
   return EARLY_POSITIONS[normalizeTableSize(tableSize)].includes(pos);
 }
 
+/* ---------- 对手位置系数（早位紧、后位宽） ---------- */
+
+export const POSITION_VPIP_FACTORS = {
+  6: { UTG: 0.8, HJ: 0.8, CO: 1.15, BTN: 1.15, SB: 1.15, BB: 1.0 },
+  8: {
+    UTG: 0.8,
+    'UTG+1': 0.8,
+    MP: 0.8,
+    HJ: 0.8,
+    CO: 1.15,
+    BTN: 1.15,
+    SB: 1.15,
+    BB: 1.0,
+  },
+};
+
+export const POSITION_FACTOR_TEXT = '位置系数：早位收紧（×0.8）、后位放宽（×1.15）';
+
+export function getPositionVpipFactor(pos, tableSize = 6) {
+  const t = normalizeTableSize(tableSize);
+  return POSITION_VPIP_FACTORS[t][pos] ?? 1;
+}
+
 /* ---------- 翻前方向（位置 → 方向 / 开池频率 / 开池门槛 / 尺度） ---------- */
 
 export const PREFLOP_DIRECTIONS = {

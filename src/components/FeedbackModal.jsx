@@ -4,6 +4,27 @@ import { buildReviewLayers } from '../game/review.js';
 import { buildPlainFeedback } from '../game/plain.js';
 import { ReviewLayers } from './ReviewLayers.jsx';
 
+const FB_MODE_KEY = 'poker-trainer-feedback-mode';
+
+function loadPlainMode() {
+  try {
+    const saved = localStorage.getItem(FB_MODE_KEY);
+    if (saved === 'pro') return false;
+    if (saved === 'plain') return true;
+  } catch {
+    /* ignore */
+  }
+  return true;
+}
+
+function savePlainMode(plain) {
+  try {
+    localStorage.setItem(FB_MODE_KEY, plain ? 'plain' : 'pro');
+  } catch {
+    /* ignore */
+  }
+}
+
 function fmtEv(value) {
   const sign = value >= 0 ? '+' : '-';
   return `${sign}${Math.abs(value).toFixed(1)}`;
@@ -11,7 +32,12 @@ function fmtEv(value) {
 
 export function FeedbackModal({ feedback, judgment, record, onNext, onClose }) {
   const fb = feedback;
-  const [plainMode, setPlainMode] = useState(false);
+  const [plainMode, setPlainMode] = useState(loadPlainMode);
+  const togglePlainMode = () => {
+    const next = !plainMode;
+    setPlainMode(next);
+    savePlainMode(next);
+  };
   const layers = useMemo(() => (record ? buildReviewLayers(record) : null), [record]);
   const plain = useMemo(() => buildPlainFeedback(fb), [fb]);
   const adj = fb.tableSizeAdjust;
@@ -37,7 +63,7 @@ export function FeedbackModal({ feedback, judgment, record, onNext, onClose }) {
           <button
             type="button"
             className={`fb-mode-btn${plainMode ? ' active' : ''}`}
-            onClick={() => setPlainMode((v) => !v)}
+            onClick={togglePlainMode}
           >
             {plainMode ? '看专业版' : '大白话'}
           </button>
