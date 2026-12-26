@@ -1,13 +1,20 @@
-/* Web Audio 合成音效：不依赖任何音频文件，离线可用 */
+/* Web Audio 音效 + BGM 控制：合成 BGM 离线可用，文件型 BGM 走 HTMLAudioElement 桥接 */
+import { BGM_TRACKS, isTrackStyle } from './track.js';
+
+export { BGM_TRACKS };
 
 let ctx = null;
 let muted = false;
 let master = null;
 
 function ensureBgmRunning(force = false) {
+  if (!bgmRequested || muted) return;
+  if (isTrackStyle(bgmRequested)) {
+    ensureBgmAudioPlaying();
+    return;
+  }
   const c = ctx;
   if (!c || c.state !== 'running') return;
-  if (!bgmRequested || muted) return;
   const alive =
     bgmRunning &&
     bgmStyleId === bgmRequested &&
@@ -66,6 +73,7 @@ export function setMuted(value) {
   muted = !!value;
   if (muted) {
     stopBgmNodes();
+    stopBgmAudio();
   } else if (bgmRequested) {
     startBgm(bgmRequested);
   }
@@ -161,10 +169,10 @@ export function sfxTick() {
 
 /* ---------- 背景音乐（BGM）：Web Audio 实时合成，离线可用 ---------- */
 
-export const BGM_STYLE_IDS = ['quiet', 'groove', 'tense'];
+export const BGM_STYLE_IDS = ['quiet', 'groove', 'tense', 'laoqian'];
 export const DEFAULT_BGM_STYLE = 'groove';
 export const BGM_STORAGE_KEY = 'poker-trainer-bgm';
-export const BGM_LABELS = { quiet: '安静', groove: '有节奏', tense: '紧张', off: '关' };
+export const BGM_LABELS = { quiet: '安静', groove: '有节奏', tense: '紧张', laoqian: '老钱风', off: '关' };
 export const BGM_OPTIONS = [
   { id: 'quiet', label: '安静' },
   { id: 'groove', label: '有节奏' },
@@ -296,10 +304,124 @@ let bgmBus = null;
 let bgmFilter = null;
 const bgmNodes = new Set();
 
+let bgmAudio = null;
+let bgmAudioStyleId = null;
+let bgmAudioPlaying = false;
+let bgmAudioGen = 0;
+
 export function normalizeBgmStyle(value) {
   if (value === 'off') return 'off';
   if (BGM_STYLE_IDS.includes(value)) return value;
   return DEFAULT_BGM_STYLE;
+}
+
+function stopBgmAudio() {
+  bgmAudioGen += 1;
+  const active = bgmAudioStyleId != null || bgmAudioPlaying;
+  if (bgmAudio && active) {
+    try {
+      bgmAudio.pause();
+    } catch {
+      /* ignore */
+    }
+    try {
+      bgmAudio.currentTime = 0;
+    } catch {
+      /* ignore */
+    }
+  }
+  bgmAudioStyleId = null;
+  bgmAudioPlaying = false;
+}
+
+function createBgmAudio(track) {
+  if (!track) return null;
+  let audio = null;
+  if (typeof Audio !== 'undefined') {
+    audio = new Audio(track.src);
+  } else if (typeof window !== 'undefined' && window.Audio) {
+    audio = new window.Audio(track.src);
+  }
+  if (!audio) return null;
+  audio.loop = true;
+  audio.preload = 'auto';
+  try {
+    audio.volume = track.volume;
+  } catch {
+    /* ignore */
+  }
+  return audio;
+}
+
+function ensureBgmAudio(track) {
+  if (!bgmAudio) {
+    bgmAudio = createBgmAudio(track);
+  }
+  return bgmAudio;
+}
+
+function playBgmAudio(audio, id) {
+  const gen = ++bgmAudioGen;
+  let pending;
+  try {
+    pending = audio.play();
+  } catch {
+    if (gen === bgmAudioGen && bgmAudio === audio && bgmAudioStyleId === id) {
+      bgmAudioPlaying = false;
+    }
+    return;
+  }
+  if (pending && typeof pending.then === 'function') {
+    bgmAudioPlaying = true;
+    pending
+      .then(() => {
+        if (
+          gen === bgmAudioGen &&
+          bgmAudio === audio &&
+          bgmAudioStyleId === id &&
+          !muted &&
+          bgmRequested === id
+        ) {
+          bgmAudioPlaying = true;
+        }
+      })
+      .catch(() => {
+        if (gen === bgmAudioGen && bgmAudio === audio && bgmAudioStyleId === id) {
+          bgmAudioPlaying = false;
+        }
+      });
+  } else {
+    bgmAudioPlaying = true;
+  }
+}
+
+function ensureBgmAudioPlaying() {
+  if (!bgmRequested || muted) return;
+  const id = bgmRequested;
+  if (!BGM_TRACKS[id]) return;
+  if (bgmAudioPlaying && bgmAudioStyleId === id && bgmAudio) return;
+  startAudioBgm(id);
+}
+
+function startAudioBgm(id) {
+  const track = BGM_TRACKS[id];
+  if (!track || muted) return;
+  stopBgmNodes();
+  if (bgmAudioStyleId === id && bgmAudioPlaying && bgmAudio) return;
+  const audio = ensureBgmAudio(track);
+  if (!audio) return;
+  bgmAudioStyleId = id;
+  bgmAudioPlaying = false;
+  audio.loop = true;
+  audio.preload = 'auto';
+  if (audio.volume !== track.volume) {
+    try {
+      audio.volume = track.volume;
+    } catch {
+      /* ignore */
+    }
+  }
+  playBgmAudio(audio, id);
 }
 
 function clearBgmScheduler() {
@@ -448,6 +570,11 @@ export function startBgm(style) {
   }
   bgmRequested = id;
   if (muted) return;
+  if (isTrackStyle(id)) {
+    startAudioBgm(id);
+    return;
+  }
+  stopBgmAudio();
   const c = ensureCtx();
   if (!c) return;
   if (c.state !== 'running') return;
@@ -457,6 +584,7 @@ export function startBgm(style) {
 export function stopBgm() {
   bgmRequested = null;
   stopBgmNodes();
+  stopBgmAudio();
 }
 
 export function setBgmStyle(style) {
@@ -474,10 +602,11 @@ export function getBgmStyle() {
 }
 
 export function isBgmPlaying() {
-  return bgmRunning && !!bgmStyleId;
+  return (bgmRunning && !!bgmStyleId) || (bgmAudioPlaying && !!bgmAudioStyleId);
 }
 
 export function unlockAudio() {
+  ensureBgmAudioPlaying();
   const c = ensureCtx();
   if (!c) return null;
   if (c.state === 'running') ensureBgmRunning();

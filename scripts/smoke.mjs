@@ -3105,3 +3105,118 @@ assert.equal(
     'OK UX fixes: config persistence + turn banner + layered feedback + single badge + records entries checks',
   );
 }
+
+/* ---------- 新增：老钱风文件 BGM（HTMLAudioElement） ---------- */
+
+{
+  const { readFileSync } = await import('node:fs');
+  const sfxTrack = await import('../src/audio/sfx.js?bgm-track-check=1');
+
+  assert.ok(sfxTrack.BGM_STYLE_IDS.includes('laoqian'), 'laoqian is selectable');
+  assert.equal(sfxTrack.BGM_LABELS.laoqian, '老钱风');
+  assert.equal(sfxTrack.normalizeBgmStyle('laoqian'), 'laoqian');
+  assert.equal(sfxTrack.BGM_TRACKS.laoqian.label, '老钱风');
+  assert.ok(
+    sfxTrack.BGM_TRACKS.laoqian.src.endsWith('/audio/laoqianfeng.wav'),
+    'laoqian track points to the audio file',
+  );
+  assert.ok(
+    sfxTrack.BGM_TRACKS.laoqian.volume >= 0.3 && sfxTrack.BGM_TRACKS.laoqian.volume <= 0.5,
+    'laoqian track volume stays moderate',
+  );
+
+  const appSrcTrack = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  assert.ok(appSrcTrack.includes("'laoqian'"), 'music menu includes laoqian');
+  assert.ok(appSrcTrack.includes('老钱风'), 'music menu label 老钱风');
+
+  const audios = [];
+  class MockAudio {
+    constructor(src) {
+      this.src = src;
+      this.loop = false;
+      this.preload = '';
+      this.volume = 1;
+      this.currentTime = 0;
+      this.playCalls = 0;
+      this.pauseCalls = 0;
+      this.rejectNext = false;
+      audios.push(this);
+    }
+    play() {
+      this.playCalls += 1;
+      if (this.rejectNext) {
+        this.rejectNext = false;
+        return Promise.reject(new Error('autoplay blocked'));
+      }
+      return Promise.resolve();
+    }
+    pause() {
+      this.pauseCalls += 1;
+    }
+  }
+
+  const prevWindowTrack = globalThis.window;
+  const prevAudioTrack = globalThis.Audio;
+  try {
+    globalThis.window = { Audio: MockAudio };
+    delete globalThis.Audio;
+
+    sfxTrack.setMuted(false);
+    sfxTrack.setBgmStyle('laoqian');
+    assert.equal(audios.length, 1, 'creates a single Audio element');
+    const audio = audios[0];
+    assert.ok(audio.src.includes('audio/laoqianfeng.wav'), 'audio element uses laoqianfeng file');
+    assert.equal(audio.loop, true, 'laoqian audio loops');
+    assert.equal(audio.preload, 'auto', 'laoqian audio preloads automatically');
+    assert.ok(audio.volume >= 0.3 && audio.volume <= 0.5, 'laoqian audio volume moderate');
+    await Promise.resolve();
+    assert.equal(sfxTrack.getBgmStyle(), 'laoqian');
+    assert.equal(sfxTrack.isBgmPlaying(), true, 'laoqian starts playing');
+    assert.equal(audio.playCalls, 1, 'audio.play called');
+
+    sfxTrack.setBgmStyle('groove');
+    assert.equal(sfxTrack.getBgmStyle(), 'groove');
+    assert.equal(sfxTrack.isBgmPlaying(), false, 'switching to synth stops laoqian');
+    assert.ok(audio.pauseCalls >= 1, 'switching away pauses laoqian audio');
+
+    sfxTrack.setBgmStyle('laoqian');
+    await Promise.resolve();
+    assert.equal(sfxTrack.isBgmPlaying(), true, 'switching back plays laoqian');
+    assert.equal(audio.playCalls, 2, 'switching back calls play again');
+
+    sfxTrack.setMuted(true);
+    assert.equal(sfxTrack.isBgmPlaying(), false, 'mute stops laoqian');
+    assert.ok(audio.pauseCalls >= 2, 'mute pauses laoqian audio');
+    assert.equal(sfxTrack.getBgmStyle(), 'laoqian', 'mute keeps requested style');
+
+    sfxTrack.setMuted(false);
+    await Promise.resolve();
+    assert.equal(sfxTrack.isBgmPlaying(), true, 'unmute restarts laoqian');
+    assert.equal(audio.playCalls, 3, 'unmute calls play again');
+
+    sfxTrack.stopBgm();
+    assert.equal(sfxTrack.isBgmPlaying(), false, 'stopBgm stops laoqian');
+    assert.equal(sfxTrack.getBgmStyle(), 'off');
+
+    audio.rejectNext = true;
+    sfxTrack.startBgm('laoqian');
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(sfxTrack.isBgmPlaying(), false, 'rejected autoplay is caught');
+    assert.equal(sfxTrack.getBgmStyle(), 'laoqian', 'requested style kept after rejection');
+    sfxTrack.unlockAudio();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(sfxTrack.isBgmPlaying(), true, 'unlockAudio retries laoqian playback');
+    assert.equal(sfxTrack.getBgmStyle(), 'laoqian');
+  } finally {
+    sfxTrack.stopBgm();
+    sfxTrack.setMuted(false);
+    if (prevWindowTrack === undefined) delete globalThis.window;
+    else globalThis.window = prevWindowTrack;
+    if (prevAudioTrack === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudioTrack;
+  }
+
+  console.log('OK laoqian file BGM checks');
+}

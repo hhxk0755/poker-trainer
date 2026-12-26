@@ -44,8 +44,8 @@ const paceMs = () => OPP_PACE_MIN + Math.floor(Math.random() * (OPP_PACE_MAX - O
 const MUTE_KEY = 'poker-trainer-muted';
 const BGM_KEY = 'poker-trainer-bgm';
 const BGM_DEFAULT = 'groove';
-const BGM_MENU = ['quiet', 'groove', 'tense', 'off'];
-const BGM_LABELS = { quiet: '安静', groove: '有节奏', tense: '紧张', off: '关' };
+const BGM_MENU = ['quiet', 'groove', 'tense', 'laoqian', 'off'];
+const BGM_LABELS = { quiet: '安静', groove: '有节奏', tense: '紧张', laoqian: '老钱风', off: '关' };
 
 function loadBgmStyle() {
   try {
@@ -130,11 +130,11 @@ export default function App() {
     saveConfig(config);
   }, [config]);
 
-  /* 首次用户手势后解锁 AudioContext，保证 BGM 可以启动 */
+  /* 首次用户手势后解锁 AudioContext，并在自动播放被拒后于后续手势重试 */
   useEffect(() => {
     const unlock = () => unlockAudio();
-    window.addEventListener('pointerdown', unlock, { once: true, passive: true });
-    window.addEventListener('keydown', unlock, { once: true });
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock);
     return () => {
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
