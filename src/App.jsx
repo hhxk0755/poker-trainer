@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { createHand, heroAct, stepAuto, legalActions, STREET_NAMES } from './game/engine.js';
 import { buildFeedback } from './game/feedback.js';
+import { buildHandGrade } from './game/grade.js';
+import {
+  PRACTICE_TARGET_STREAK,
+  createPracticeState,
+  getPracticePlan,
+  updatePracticeProgress,
+  nextFocusTag,
+} from './game/practice.js';
 import { buildHandRecord } from './storage/record.js';
 import { getAllHands, saveHand, closeRound } from './storage/db.js';
 import { ROUND_SIZE, getRoundState, getRoundHands, buildRoundReport } from './storage/rounds.js';
@@ -12,6 +20,8 @@ import { JudgmentModal } from './components/JudgmentModal.jsx';
 import { FeedbackModal } from './components/FeedbackModal.jsx';
 import { StatsPanel } from './components/StatsPanel.jsx';
 import { RoundReportModal } from './components/RoundReportModal.jsx';
+import { CoachRouteModal } from './components/CoachRouteModal.jsx';
+import { PracticeBar } from './components/PracticeBar.jsx';
 import {
   sfxDeal,
   sfxFlip,
@@ -79,6 +89,7 @@ export default function App() {
   const [roundReport, setRoundReport] = useState(null);
   const [reportShownIndex, setReportShownIndex] = useState(null);
   const [assessing, setAssessing] = useState(false);
+  const [practice, setPractice] = useState(null);
   const pendingSaveRef = useRef(Promise.resolve());
   const autoSavedHandRef = useRef(null);
   const handRoundIndexRef = useRef(null);
@@ -159,16 +170,19 @@ export default function App() {
 
   const toggleMute = () => setMutedState((m) => !m);
 
-  const startHand = (cfg = config) => {
+  const startHand = (cfg = config, focus = null) => {
     setRound((r) =>
       r.closed ? { ...r, roundIndex: r.roundIndex + 1, count: 0, closed: false } : r,
     );
+    const plan = focus ? getPracticePlan(focus, cfg.tableSize || 6) : null;
+    const effective = plan ? { ...cfg, ...plan.configPatch } : cfg;
     setGame(
       createHand({
-        heroSeat: cfg.heroSeat,
-        stackDepth: cfg.stackDepth,
-        opponentStyle: cfg.opponentStyle,
-        tableSize: cfg.tableSize || 6,
+        heroSeat: effective.heroSeat,
+        stackDepth: effective.stackDepth,
+        opponentStyle: effective.opponentStyle,
+        tableSize: effective.tableSize || 6,
+        focus,
       }),
     );
     sfxDeal();
@@ -178,6 +192,15 @@ export default function App() {
     setFeedback(null);
     setHandRecord(null);
     handRoundIndexRef.current = null;
+  };
+
+  const startPractice = (focus) => {
+    if (!focus) return;
+    const plan = getPracticePlan(focus, config.tableSize || 6);
+    setPractice(createPracticeState(focus, PRACTICE_TARGET_STREAK));
+    setRoundReport(null);
+    setScreen('setup');
+    startHand({ ...config, ...plan.configPatch }, focus);
   };
 
   const phase = game?.phase;
@@ -247,6 +270,7 @@ export default function App() {
     const record = buildHandRecord(game, '', fb, handRoundIndex);
     setFeedback(fb);
     setHandRecord(record);
+    setPractice((p) => (p ? updatePracticeProgress(p, fb.tag) : p));
     setRound((r) => {
       if (r.roundIndex !== handRoundIndex) return r;
       const nextCount = Math.min(ROUND_SIZE, r.count + 1);
@@ -332,7 +356,7 @@ export default function App() {
       openRoundReport(round.roundIndex);
       return;
     }
-    startHand(config);
+    startHand(config, practice ? practice.focus : null);
   };
 
   const onFeedbackClose = () => {
@@ -357,6 +381,7 @@ export default function App() {
       setGame(null);
       setScreen('setup');
       setModal('none');
+      setPractice(null);
       setJudgment('');
       setFeedback(null);
       setHandRecord(null);
@@ -369,7 +394,12 @@ export default function App() {
 
   const onReportStartNext = () => {
     setRoundReport(null);
-    startHand(config);
+    startHand(config, practice ? practice.focus : null);
+  };
+
+  const onReportStartPractice = (focusTag) => {
+    if (!focusTag) return;
+    startPractice(focusTag);
   };
 
   const onReportOpenStats = () => {
@@ -377,6 +407,7 @@ export default function App() {
     setGame(null);
     setScreen('stats');
     setModal('none');
+    setPractice(null);
   };
 
   const roundReportModal = roundReport ? (
@@ -384,6 +415,7 @@ export default function App() {
       report={roundReport}
       onStartNext={onReportStartNext}
       onOpenStats={onReportOpenStats}
+      onStartPractice={onReportStartPractice}
       onClose={() => setRoundReport(null)}
     />
   ) : null;
@@ -393,7 +425,10 @@ export default function App() {
       return (
         <>
           <div className="app setup-screen stats-screen">
-            <StatsPanel onBack={() => setScreen('setup')} />
+            <StatsPanel
+              onBack={() => setScreen('setup')}
+              onStartPractice={onReportStartPractice}
+            />
           </div>
           {roundReportModal}
         </>
@@ -405,7 +440,10 @@ export default function App() {
           <SetupPanel
             config={config}
             onChange={setConfig}
-            onStart={() => startHand(config)}
+            onStart={() => {
+              setPractice(null);
+              startHand(config);
+            }}
             onOpenStats={() => setScreen('stats')}
           />
         </div>
@@ -417,6 +455,10 @@ export default function App() {
   const heroTurn = game.phase === 'betting' && game.actor === game.heroSeat;
   const legal = heroTurn ? legalActions(game) : null;
   const hero = game.players[game.heroSeat];
+  const handGrade =
+    phase === 'hand-over' && feedback
+      ? feedback.grade || buildHandGrade(feedback)
+      : null;
 
   return (
     <div className="app table-screen">
@@ -475,6 +517,7 @@ export default function App() {
               setMusicOpen(false);
               setGame(null);
               setModal('none');
+              setPractice(null);
               setScreen('setup');
             }}
           >
@@ -510,10 +553,18 @@ export default function App() {
             {assessing ? '评估中…' : '提前评估'}
           </button>
         </div>
+        {practice && (
+          <PracticeBar
+            practice={practice}
+            plan={getPracticePlan(practice.focus, game.config.tableSize || 6)}
+            onExit={() => setPractice(null)}
+            onNextFocus={() => startPractice(nextFocusTag(practice.focus))}
+          />
+        )}
       </header>
 
       <main className="table-main">
-        <Table game={game} bubble={bubble} />
+        <Table game={game} bubble={bubble} grade={handGrade} />
       </main>
 
       <ActionLog log={game.log} />
@@ -525,6 +576,8 @@ export default function App() {
         onAction={onAction}
         onNext={handleNextHand}
         onReopen={onOpenReview}
+        onCoach={() => setModal('coach')}
+        practice={practice}
       />
 
       {modal === 'judge' && (
@@ -544,7 +597,11 @@ export default function App() {
           record={handRecord}
           onNext={handleNextHand}
           onClose={onFeedbackClose}
+          onCoach={() => setModal('coach')}
         />
+      )}
+      {modal === 'coach' && game && (
+        <CoachRouteModal game={game} onClose={() => setModal('none')} />
       )}
       {roundReportModal}
     </div>

@@ -1,6 +1,7 @@
 import { Card } from './Card.jsx';
 import { ReviewLayers } from './ReviewLayers.jsx';
 import { EV_NOTE } from '../game/reference.js';
+import { PRACTICE_TARGET_STREAK } from '../game/practice.js';
 
 function fmtEvBb(value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
@@ -33,7 +34,7 @@ function tagDeltaTone(label, delta) {
   return (isNoTag ? !up : up) ? 'up' : 'down';
 }
 
-export function RoundReport({ report }) {
+export function RoundReport({ report, onStartPractice }) {
   const { focus, reviewHands, goal, comparison } = report;
 
   return (
@@ -56,6 +57,23 @@ export function RoundReport({ report }) {
         <div className="fb-label">本轮重点 · 只改 1 个</div>
         <div className="round-focus-title">{focus.title}</div>
         <div className="round-focus-basis">{focus.basis}</div>
+        {onStartPractice && focus.tag && (
+          <>
+            <button
+              type="button"
+              className="btn btn-primary round-practice-btn"
+              onClick={() => onStartPractice(focus.tag)}
+            >
+              🎯 开始目标练习：{focus.tag}
+            </button>
+            <div className="round-practice-hint">
+              只练这一个错：连续 {PRACTICE_TARGET_STREAK} 手不再犯「{focus.tag}」即达成，可随时退出。
+            </div>
+          </>
+        )}
+        {onStartPractice && !focus.tag && (
+          <div className="round-practice-hint">本轮无错误重点，保持当前打法即可。</div>
+        )}
       </section>
 
       <section className="round-card">

@@ -25,6 +25,7 @@ import {
   isEarlyPosition,
 } from './reference.js';
 import { fmtBb } from './engine.js';
+import { buildHandGrade } from './grade.js';
 
 const STREET_CN = { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' };
 
@@ -522,6 +523,13 @@ export function buildFeedback(game, judgment = '') {
     potFinal: Number(game.potFinal) || 0,
     heroNet,
   });
+  const grade = buildHandGrade({
+    tag,
+    direction,
+    directionLine,
+    reason,
+    ev,
+  });
 
   return {
     direction,
@@ -534,6 +542,7 @@ export function buildFeedback(game, judgment = '') {
     tag,
     tagLine,
     ev,
+    grade,
     tagInfo: tagDef
       ? { id: tagDef.id, label: tagDef.label, priority: tagDef.priority, rule: tagDef.rule }
       : null,

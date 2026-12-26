@@ -3,7 +3,7 @@ import { Seat } from './Seat.jsx';
 import { fmtBb, totalPot } from '../game/engine.js';
 import { summarizeResult } from '../game/feedback.js';
 
-export function Table({ game, bubble }) {
+export function Table({ game, bubble, grade }) {
   const pot = totalPot(game);
   const n = game.players.length;
   const slots = Array.from({ length: n }, (_, i) => i);
@@ -17,6 +17,21 @@ export function Table({ game, bubble }) {
       {game.phase === 'hand-over' && (
         <div className="result-bar" role="status">
           {summarizeResult(game)}
+        </div>
+      )}
+      {game.phase === 'hand-over' && grade && (
+        <div
+          className={`hand-grade hand-grade-${grade.level}`}
+          role="status"
+          aria-label={`本手评分：${grade.label}`}
+        >
+          <div className="hand-grade-head">
+            <span className="hand-grade-badge">
+              {grade.icon} {grade.label}
+            </span>
+            {grade.evText && <span className="hand-grade-ev">{grade.evText}</span>}
+          </div>
+          <div className="hand-grade-hint">{grade.hint}</div>
         </div>
       )}
       <div className="board-area">

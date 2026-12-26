@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react';
 import { fmtBb, totalPot } from '../game/engine.js';
 
-export function ActionBar({ game, legal, heroTurn, onAction, onNext, onReopen }) {
+export function ActionBar({
+  game,
+  legal,
+  heroTurn,
+  onAction,
+  onNext,
+  onReopen,
+  onCoach,
+  practice,
+}) {
   const presets = legal?.presets || [];
   const presetsKey = presets.map((p) => p.amount).join('|');
   const [sel, setSel] = useState(1);
@@ -14,12 +23,25 @@ export function ActionBar({ game, legal, heroTurn, onAction, onNext, onReopen })
   const hero = game.players[game.heroSeat];
 
   if (game.phase === 'hand-over') {
+    const practiceTarget = practice?.target || 10;
     return (
       <div className="action-bar">
         <div className="action-hint">
           <span>本手已结束</span>
           <span>底池 {fmtBb(game.potFinal)}bb</span>
         </div>
+        {practice && (
+          <div className={`action-practice${practice.done ? ' done' : ''}`}>
+            {practice.done
+              ? `✓ 目标达成：连续 ${practiceTarget} 手未再犯「${practice.focus}」`
+              : `🎯 目标练习：${practice.focus} · 连续 ${practice.streak || 0}/${practiceTarget} 手未再犯`}
+          </div>
+        )}
+        {onCoach && (
+          <button type="button" className="btn btn-coach" onClick={onCoach}>
+            教练这手会怎么打
+          </button>
+        )}
         <div className="action-buttons">
           <button className="btn btn-ghost" onClick={onReopen}>
             复盘这一手

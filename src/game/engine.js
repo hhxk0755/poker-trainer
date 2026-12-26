@@ -1,6 +1,7 @@
 import { makeDeck, shuffle, cardLabel, RANK_VAL } from './cards.js';
 import { evalBest, compareEval, handName, handStrength } from './evaluator.js';
 import { OPPONENT_IDS } from './opponents.js';
+import { getPracticePlan, pickPracticeSeat } from './practice.js';
 import {
   BET_SIZING,
   OPPONENT_DEFAULTS,
@@ -103,17 +104,31 @@ export function totalPot(state) {
 
 export function createHand({
   heroSeat = 'random',
-  stackDepth = 100,
-  opponentStyle = 'mix',
+  stackDepth,
+  opponentStyle,
   tableSize = 6,
+  focus = null,
 } = {}) {
   const size = normalizeTableSize(tableSize);
+  const plan = focus ? getPracticePlan(focus, size) : null;
+  const depth = stackDepth !== undefined ? stackDepth : plan?.configPatch?.stackDepth ?? 100;
+  const style = opponentStyle !== undefined ? opponentStyle : plan?.configPatch?.opponentStyle ?? 'mix';
   const seats = getPositions(size);
-  const seatIdx = seats.indexOf(heroSeat);
-  const heroIndex =
-    heroSeat === 'random' || heroSeat == null || seatIdx < 0
-      ? Math.floor(Math.random() * seats.length)
-      : seatIdx;
+  let heroIndex;
+  if (plan) {
+    const wanted =
+      heroSeat !== 'random' && seats.includes(heroSeat) && plan.positions.includes(heroSeat)
+        ? heroSeat
+        : pickPracticeSeat(focus, size);
+    heroIndex = seats.indexOf(wanted);
+    if (heroIndex < 0) heroIndex = Math.floor(Math.random() * seats.length);
+  } else {
+    const seatIdx = seats.indexOf(heroSeat);
+    heroIndex =
+      heroSeat === 'random' || heroSeat == null || seatIdx < 0
+        ? Math.floor(Math.random() * seats.length)
+        : seatIdx;
+  }
 
   const mixOrder = shuffle(OPPONENT_IDS);
   let mixIdx = 0;
@@ -122,11 +137,11 @@ export function createHand({
     const isHero = seat === heroIndex;
     let type = null;
     if (!isHero) {
-      if (opponentStyle === 'mix') {
+      if (style === 'mix') {
         type = mixOrder[mixIdx % mixOrder.length];
         mixIdx++;
       } else {
-        type = opponentStyle;
+        type = style;
       }
     }
     return {
@@ -134,7 +149,7 @@ export function createHand({
       position,
       isHero,
       type,
-      stack: stackDepth,
+      stack: depth,
       hole: [],
       folded: false,
       allIn: false,
@@ -163,7 +178,7 @@ export function createHand({
 
   return {
     handId: makeId(),
-    config: { heroSeat: seats[heroIndex], stackDepth, opponentStyle, tableSize: size },
+    config: { heroSeat: seats[heroIndex], stackDepth: depth, opponentStyle: style, tableSize: size },
     heroSeat: heroIndex,
     players,
     deck,
@@ -178,7 +193,7 @@ export function createHand({
     showdown: [],
     potFinal: 0,
     log: [
-      { street: 'preflop', kind: 'info', text: `发牌：Hero 在 ${seats[heroIndex]}，${stackDepth}bb 深度（${size}-max）` },
+      { street: 'preflop', kind: 'info', text: `发牌：Hero 在 ${seats[heroIndex]}，${depth}bb 深度（${size}-max）` },
       { street: 'preflop', kind: 'blind', text: 'SB 投入 0.5bb，BB 投入 1bb' },
     ],
     heroHistory: [],

@@ -1993,3 +1993,325 @@ assert.equal(
 
   console.log('OK probabilistic opponent / dynamic sizing / position factor checks');
 }
+
+/* ---------- 新增：评分徽章 / 教练路线 / 胜率与范围 / 目标练习 ---------- */
+
+{
+  const { buildHandGrade } = await import('../src/game/grade.js');
+
+  const goodFb = buildFeedback(
+    synthGame({
+      heroSeat: 0,
+      heroHistory: [
+        {
+          street: 'preflop',
+          type: 'fold',
+          amount: 0,
+          toCall: 1,
+          potBefore: 1.5,
+          strength: 30,
+          facingBet: true,
+          facingRaise: false,
+        },
+      ],
+    }),
+    'test',
+  );
+  const goodGrade = buildHandGrade(goodFb);
+  assert.equal(goodFb.tag, null);
+  assert.ok(goodFb.ev.estimate > 0);
+  assert.equal(goodGrade.level, 'good');
+  assert.equal(goodGrade.label, '打对了');
+  assert.equal(goodGrade.icon, '✓');
+  assert.ok(goodGrade.hint.includes('更好的打法'));
+  assert.ok(goodFb.grade && goodFb.grade.label === '打对了', 'feedback carries grade');
+
+  const warnFb = buildFeedback(
+    synthGame({
+      heroSeat: 0,
+      potFinal: 1.5,
+      heroHistory: [
+        {
+          street: 'preflop',
+          type: 'raise',
+          amount: 2.5,
+          toCall: 1,
+          potBefore: 1.5,
+          strength: 30,
+          facingBet: true,
+          facingRaise: false,
+        },
+      ],
+    }),
+    'test',
+  );
+  const warnGrade = buildHandGrade(warnFb);
+  assert.equal(warnFb.tag, '翻前放宽');
+  assert.ok(warnFb.ev.estimate > -1.5, 'small loss');
+  assert.equal(warnGrade.level, 'warn');
+  assert.equal(warnGrade.label, '小问题');
+  assert.equal(warnGrade.icon, '⚠');
+  assert.ok(warnGrade.hint.includes('更好的打法'));
+
+  const badFb = buildFeedback(
+    synthGame({
+      heroSeat: 3,
+      stackDepth: 200,
+      potFinal: 80,
+      heroCommitted: 40,
+      heroHistory: [
+        {
+          street: 'preflop',
+          type: 'raise',
+          amount: 3,
+          toCall: 1,
+          potBefore: 1.5,
+          strength: 70,
+          facingBet: true,
+          facingRaise: false,
+        },
+      ],
+    }),
+    'test',
+  );
+  const badGrade = buildHandGrade(badFb);
+  assert.equal(badFb.tag, '深筹码乱打');
+  assert.ok(badFb.ev.estimate <= -1.5, 'large loss');
+  assert.equal(badGrade.level, 'bad');
+  assert.equal(badGrade.label, '打错了');
+  assert.equal(badGrade.icon, '✗');
+
+  const gradeSync = await import('node:fs');
+  const gradeSrc = gradeSync.readFileSync(new URL('../src/game/grade.js', import.meta.url), 'utf8');
+  assert.ok(gradeSrc.includes('打对了') && gradeSrc.includes('小问题') && gradeSrc.includes('打错了'));
+  assert.ok(gradeSrc.includes('更好的打法'));
+
+  console.log('OK hand grade badge checks');
+}
+
+{
+  const { buildCoachRoute, COACH_ROUTE_TITLE } = await import('../src/game/coach.js');
+
+  const divergeGame = synthGame({
+    heroSeat: 0,
+    heroHistory: [
+      {
+        street: 'preflop',
+        type: 'raise',
+        amount: 2.5,
+        toCall: 1,
+        potBefore: 1.5,
+        strength: 30,
+        facingBet: true,
+        facingRaise: false,
+      },
+    ],
+  });
+  divergeGame.players[0].hole = ['7s', '2h'];
+  const route = buildCoachRoute(divergeGame);
+  assert.equal(COACH_ROUTE_TITLE, '教练参考路线（方向性建议，非 solver 精确值）');
+  assert.equal(route.title, COACH_ROUTE_TITLE);
+  assert.equal(route.steps.length, 4);
+  assert.deepEqual(
+    route.steps.map((s) => s.street),
+    ['preflop', 'flop', 'turn', 'river'],
+  );
+  assert.equal(route.steps[0].action, 'fold');
+  assert.equal(route.steps[0].status, 'diverge');
+  assert.equal(route.steps[0].divergenceText, '⚠ 分歧点：你加注，教练弃牌');
+  assert.equal(route.steps[1].dealt, false);
+  assert.equal(route.steps[1].status, 'undealt');
+  assert.equal(route.divergenceCount, 1);
+
+  const agreeGame = synthGame({
+    heroSeat: 0,
+    heroHistory: [
+      {
+        street: 'preflop',
+        type: 'raise',
+        amount: 2.5,
+        toCall: 1,
+        potBefore: 1.5,
+        strength: 99,
+        facingBet: true,
+        facingRaise: false,
+      },
+      {
+        street: 'flop',
+        type: 'bet',
+        amount: 3,
+        toCall: 0,
+        potBefore: 4,
+        strength: 80,
+        facingBet: false,
+        facingRaise: false,
+      },
+    ],
+  });
+  agreeGame.players[0].hole = ['Ks', 'Kh'];
+  agreeGame.board = ['Kd', '7h', '2c'];
+  const agreeRoute = buildCoachRoute(agreeGame);
+  assert.equal(agreeRoute.steps[0].action, 'raise');
+  assert.equal(agreeRoute.steps[0].status, 'agree');
+  assert.equal(agreeRoute.steps[0].statusLabel, '✓ 一致');
+  assert.equal(agreeRoute.steps[1].dealt, true);
+  assert.equal(agreeRoute.steps[1].action, 'bet');
+  assert.equal(agreeRoute.steps[1].status, 'agree');
+  assert.ok(agreeRoute.steps[1].text.includes('下注'));
+  assert.ok(agreeRoute.steps[1].why.includes('价值'));
+  assert.equal(agreeRoute.steps[2].dealt, false);
+  assert.equal(agreeRoute.divergenceCount, 0);
+  assert.ok(route.steps.every((s) => typeof s.why === 'string' && s.why.length > 0));
+
+  console.log('OK coach route + divergence checks');
+}
+
+{
+  const {
+    estimateEquity,
+    estimateHitProbability,
+    buildOpponentRange,
+    buildHandDataSupport,
+  } = await import('../src/game/equity.js');
+
+  const lcg = (seed = 123456) => {
+    let s = seed >>> 0;
+    return () => {
+      s = (1664525 * s + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  };
+
+  const aa = estimateEquity(['As', 'Ah'], { iterations: 500, rng: lcg(1) });
+  const trash = estimateEquity(['7s', '2h'], { iterations: 500, rng: lcg(2) });
+  assert.ok(aa.equity > 75, `AA equity ${aa.equity}`);
+  assert.ok(trash.equity < 45, `72o equity ${trash.equity}`);
+  assert.ok(aa.equity > trash.equity);
+  assert.equal(aa.note, '方向性估算，非 solver 精确值');
+  assert.equal(aa.iterations, 500);
+
+  const range = buildOpponentRange('calling-station', 6);
+  assert.equal(range.vpip, 45);
+  assert.equal(range.rangePct, 45);
+  assert.ok(range.note.includes('VPIP 45%'));
+  assert.ok(range.note.includes('45% 的牌'));
+  assert.ok(range.comboCount > 500 && range.comboCount < 700);
+  assert.ok(range.topHands.includes('AA'));
+
+  const vsRange = estimateEquity(['As', 'Ks'], { range, iterations: 300, rng: lcg(3) });
+  assert.ok(vsRange.equity > trash.equity, 'AKs vs range beats 72o vs random');
+  assert.equal(vsRange.rangeName, '跟注站');
+
+  const pairHit = estimateHitProbability(['7c', '7d']);
+  assert.equal(pairHit.kind, 'pair');
+  assert.equal(pairHit.probability, 11.8);
+  assert.equal(pairHit.pct, 12);
+  assert.ok(pairHit.line.includes('暗三'));
+
+  const unpairedHit = estimateHitProbability(['As', 'Kh']);
+  assert.equal(unpairedHit.kind, 'unpaired');
+  assert.equal(unpairedHit.pct, 32);
+  assert.ok(unpairedHit.probability > 32 && unpairedHit.probability < 33);
+
+  const suitedHit = estimateHitProbability(['As', 'Ks']);
+  assert.ok(suitedHit.flushDrawPct > 11 && suitedHit.flushDrawPct < 13);
+
+  const support = buildHandDataSupport(
+    { heroCards: ['As', 'Ah'], opponentType: 'calling-station', tableSize: 6 },
+    { iterations: 200, rng: lcg(4) },
+  );
+  assert.ok(support.randomLine.includes('翻前胜率 vs 随机手牌约'));
+  assert.ok(support.rangeLine.includes('VPIP 45%'));
+  assert.ok(support.vsRangeLine.includes('你的牌 vs 他的范围'));
+  assert.ok(support.hitLine.includes('暗三'));
+  assert.ok(support.note.includes('非 solver'));
+
+  console.log('OK equity / hit probability / opponent range checks');
+}
+
+{
+  const {
+    PRACTICE_TARGET_STREAK,
+    getPracticePlan,
+    updatePracticeProgress,
+    nextFocusTag,
+    createPracticeState,
+  } = await import('../src/game/practice.js');
+  const { createHand: createFocusHand } = await import('../src/game/engine.js');
+
+  assert.equal(PRACTICE_TARGET_STREAK, 10);
+  const planEarly = getPracticePlan('翻前放宽', 6);
+  assert.deepEqual(planEarly.positions, ['UTG', 'HJ']);
+  assert.deepEqual(getPracticePlan('翻前放宽', 8).positions, ['UTG', 'UTG+1', 'MP']);
+  const planCall = getPracticePlan('跟注过多', 6);
+  assert.ok(planCall.positions.includes('CO') && planCall.positions.includes('BB'));
+  assert.equal(getPracticePlan('深筹码乱打', 6).configPatch.stackDepth, 200);
+
+  for (let i = 0; i < 12; i++) {
+    const s = createFocusHand({
+      heroSeat: 'random',
+      stackDepth: 100,
+      opponentStyle: 'mix',
+      tableSize: 6,
+      focus: '翻前放宽',
+    });
+    assert.ok(['UTG', 'HJ'].includes(s.config.heroSeat), 'focus deals early positions');
+    assert.equal(s.players[s.heroSeat].position, s.config.heroSeat);
+  }
+  const sDeep = createFocusHand({ focus: '深筹码乱打', tableSize: 6 });
+  assert.equal(sDeep.config.stackDepth, 200);
+  const sStation = createFocusHand({ focus: 'bluff 失控', tableSize: 6 });
+  assert.ok(
+    sStation.players.filter((p) => !p.isHero).every((p) => p.type === 'calling-station'),
+    'focus uses low-fold opponent',
+  );
+  const sEight = createFocusHand({ focus: '翻前放宽', tableSize: 8 });
+  assert.ok(['UTG', 'UTG+1', 'MP'].includes(sEight.config.heroSeat));
+
+  let p = createPracticeState('翻前放宽', PRACTICE_TARGET_STREAK);
+  p = updatePracticeProgress(p, '跟注过多');
+  assert.equal(p.streak, 1);
+  p = updatePracticeProgress(p, '翻前放宽');
+  assert.equal(p.streak, 0);
+  assert.equal(p.misses, 1);
+  for (let i = 0; i < 10; i++) p = updatePracticeProgress(p, null);
+  assert.equal(p.streak, 10);
+  assert.equal(p.done, true);
+  assert.equal(p.doneAt != null, true);
+  assert.equal(nextFocusTag('翻前放宽'), '跟注过多');
+
+  const practiceMod = await import('node:fs');
+  const roundReportSrc = practiceMod.readFileSync(
+    new URL('../src/components/RoundReport.jsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(roundReportSrc.includes('开始目标练习'), 'round report has goal practice entry');
+  const practiceBarSrc = practiceMod.readFileSync(
+    new URL('../src/components/PracticeBar.jsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(practiceBarSrc.includes('目标达成'), 'practice bar shows achieved prompt');
+  assert.ok(practiceBarSrc.includes('退出'), 'practice bar can exit midway');
+
+  const appSrc = practiceMod.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  assert.ok(appSrc.includes('PracticeBar') && appSrc.includes('CoachRouteModal'));
+  const tableSrc = practiceMod.readFileSync(
+    new URL('../src/components/Table.jsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(tableSrc.includes('hand-grade') && tableSrc.includes('summarizeResult(game)'));
+  const actionSrc = practiceMod.readFileSync(
+    new URL('../src/components/ActionBar.jsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(actionSrc.includes('教练这手会怎么打'));
+  assert.ok(actionSrc.includes('复盘这一手') && actionSrc.includes('下一手'));
+  const coachModalSrc = practiceMod.readFileSync(
+    new URL('../src/components/CoachRouteModal.jsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(coachModalSrc.includes('buildCoachRoute'));
+  assert.ok(coachModalSrc.includes('buildHandDataSupport'));
+
+  console.log('OK goal practice mode checks');
+}

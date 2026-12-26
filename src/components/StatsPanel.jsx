@@ -42,7 +42,7 @@ function StatBars({ rows, emptyHint }) {
   );
 }
 
-export function StatsPanel({ onBack }) {
+export function StatsPanel({ onBack, onStartPractice }) {
   const [hands, setHands] = useState([]);
   const [status, setStatus] = useState('loading');
   const [tab, setTab] = useState('stats');
@@ -323,7 +323,7 @@ export function StatsPanel({ onBack }) {
               )}
               {activeRoundReport && (
                 <section className="stats-card round-report-card">
-                  <RoundReport report={activeRoundReport} />
+                  <RoundReport report={activeRoundReport} onStartPractice={onStartPractice} />
                 </section>
               )}
             </>

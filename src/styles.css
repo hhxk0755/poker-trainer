@@ -3673,3 +3673,519 @@ textarea {
     font-size: 12px;
   }
 }
+
+/* ---------- #1 每手结束评分徽章（牌桌角落，不挡摊牌） ---------- */
+
+.hand-grade {
+  position: absolute;
+  left: 6px;
+  bottom: 4px;
+  z-index: 6;
+  width: max-content;
+  max-width: min(190px, calc(50% - 72px));
+  padding: 5px 7px;
+  border-radius: 10px;
+  background: rgba(4, 16, 12, 0.94);
+  border: 1px solid rgba(242, 193, 78, 0.55);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  animation: grade-in 0.26s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes grade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.hand-grade-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.hand-grade-badge {
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+
+.hand-grade-ev {
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+.hand-grade-hint {
+  font-size: 10px;
+  line-height: 1.35;
+  color: #cfe6dc;
+}
+
+.hand-grade-good {
+  border-color: rgba(110, 231, 183, 0.6);
+}
+
+.hand-grade-good .hand-grade-badge,
+.hand-grade-good .hand-grade-ev {
+  color: #8df0c8;
+}
+
+.hand-grade-warn {
+  border-color: rgba(242, 193, 78, 0.68);
+}
+
+.hand-grade-warn .hand-grade-badge,
+.hand-grade-warn .hand-grade-ev {
+  color: #ffe6a3;
+}
+
+.hand-grade-bad {
+  border-color: rgba(224, 90, 90, 0.72);
+}
+
+.hand-grade-bad .hand-grade-badge,
+.hand-grade-bad .hand-grade-ev {
+  color: #ffb4b4;
+}
+
+.fb-grade {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.fb-grade-good {
+  border-color: rgba(110, 231, 183, 0.4);
+}
+
+.fb-grade-warn {
+  border-color: rgba(242, 193, 78, 0.45);
+}
+
+.fb-grade-bad {
+  border-color: rgba(224, 90, 90, 0.5);
+}
+
+.fb-grade-badge {
+  font-size: 12px;
+  font-weight: 900;
+  color: #ffe6a3;
+}
+
+.fb-grade-good .fb-grade-badge {
+  color: #8df0c8;
+}
+
+.fb-grade-bad .fb-grade-badge {
+  color: #ffb4b4;
+}
+
+.fb-grade-ev {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #cfe6dc;
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-grade-hint {
+  flex: 1 1 100%;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #cfe6dc;
+}
+
+/* ---------- #2/#4 教练参考路线 ---------- */
+
+.btn-block {
+  flex: none;
+  width: 100%;
+}
+
+.btn-coach {
+  flex: none;
+  width: 100%;
+  min-height: 38px;
+  font-size: 13px;
+  border-radius: 11px;
+  background: rgba(242, 193, 78, 0.12);
+  color: #ffe6a3;
+  border: 1.5px solid rgba(242, 193, 78, 0.45);
+}
+
+.fb-coach-btn {
+  flex: none;
+  width: 100%;
+  min-height: 42px;
+  font-size: 13px;
+  border-radius: 10px;
+  margin-top: 6px;
+}
+
+.action-practice {
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffe6a3;
+  text-align: center;
+  background: rgba(242, 193, 78, 0.1);
+  border: 1px solid rgba(242, 193, 78, 0.3);
+  border-radius: 8px;
+  padding: 3px 8px;
+}
+
+.action-practice.done {
+  color: #b9f7df;
+  background: rgba(110, 231, 183, 0.1);
+  border-color: rgba(110, 231, 183, 0.35);
+}
+
+.coach-card {
+  gap: 8px;
+}
+
+.coach-top-note {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffe6a3;
+  background: #17261f;
+  border: 1px solid rgba(242, 193, 78, 0.32);
+  border-radius: 9px;
+  padding: 5px 8px;
+  line-height: 1.4;
+}
+
+.coach-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.coach-title {
+  font-size: 16px;
+  font-weight: 900;
+  color: #f3fbf7;
+}
+
+.coach-meta {
+  font-size: 11px;
+  color: #9db8ac;
+  line-height: 1.45;
+}
+
+.coach-summary {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 6px 9px;
+  border-radius: 9px;
+  line-height: 1.45;
+}
+
+.coach-summary.has-divergence {
+  color: #ffd7a3;
+  background: rgba(224, 90, 90, 0.16);
+  border: 1px solid rgba(242, 193, 78, 0.55);
+}
+
+.coach-summary.agree {
+  color: #b9f7df;
+  background: rgba(110, 231, 183, 0.1);
+  border: 1px solid rgba(110, 231, 183, 0.35);
+}
+
+.coach-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.coach-step {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-left: 3px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.coach-step.agree {
+  border-left-color: #6ee7b7;
+}
+
+.coach-step.diverge {
+  border-left-color: #f2c14e;
+  border-color: rgba(224, 90, 90, 0.35);
+  background: rgba(224, 90, 90, 0.08);
+}
+
+.coach-step.undealt,
+.coach-step.no-action {
+  opacity: 0.82;
+}
+
+.coach-step-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.coach-street {
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffe6a3;
+}
+
+.coach-status {
+  font-size: 10px;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.coach-status.agree {
+  color: #052e1f;
+  background: #6ee7b7;
+}
+
+.coach-status.diverge {
+  color: #3a0d0d;
+  background: #f2c14e;
+  box-shadow: 0 0 0 1px rgba(224, 90, 90, 0.5);
+}
+
+.coach-status.no-action,
+.coach-status.undealt {
+  color: #cfe6dc;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.coach-line {
+  display: flex;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  align-items: baseline;
+}
+
+.coach-label {
+  flex: none;
+  width: 30px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #8fb0a3;
+}
+
+.coach-action {
+  color: #b9f7df;
+  font-weight: 800;
+}
+
+.coach-actual {
+  color: #e9f3ee;
+}
+
+.coach-step.diverge .coach-actual {
+  color: #ffb4b4;
+}
+
+.coach-why {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #cfe6dc;
+}
+
+.coach-sizing-note {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: #b9d8ca;
+}
+
+.coach-divergence {
+  font-size: 12px;
+  font-weight: 900;
+  color: #3a0d0d;
+  background: #f2c14e;
+  border-radius: 7px;
+  padding: 4px 7px;
+  line-height: 1.4;
+}
+
+.coach-data {
+  background: rgba(56, 189, 248, 0.07);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  border-radius: 10px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.coach-data-row {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #e9f3ee;
+}
+
+.coach-data-sub {
+  font-size: 11px;
+  color: #b9d8ca;
+}
+
+.coach-data-note,
+.coach-foot-note {
+  font-size: 10px;
+  color: #7f9d90;
+  line-height: 1.45;
+}
+
+/* ---------- #5 目标练习 ---------- */
+
+.practice-bar {
+  margin-top: 5px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: rgba(242, 193, 78, 0.1);
+  border: 1px solid rgba(242, 193, 78, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.practice-bar.done {
+  background: rgba(110, 231, 183, 0.12);
+  border-color: rgba(110, 231, 183, 0.45);
+}
+
+.practice-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.practice-title {
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffe6a3;
+  white-space: nowrap;
+}
+
+.practice-bar.done .practice-title {
+  color: #b9f7df;
+}
+
+.practice-focus {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.practice-count {
+  font-size: 10.5px;
+  color: #cfe6dc;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.practice-actions {
+  display: flex;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.practice-btn {
+  min-height: 22px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cfe6dc;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.practice-btn.primary {
+  border-color: #f2c14e;
+  background: #f2c14e;
+  color: #1a1206;
+}
+
+.practice-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.practice-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2aa36b, #f2c14e);
+  transition: width 0.25s ease;
+}
+
+.practice-bar.done .practice-fill {
+  background: #6ee7b7;
+}
+
+.practice-hint {
+  font-size: 10px;
+  line-height: 1.35;
+  color: #8fb0a3;
+}
+
+.round-practice-btn {
+  flex: none;
+  width: 100%;
+  min-height: 40px;
+  font-size: 13px;
+  border-radius: 10px;
+  margin-top: 8px;
+}
+
+.round-practice-hint {
+  margin-top: 5px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: #8fb0a3;
+}
+
+@media (max-height: 700px) {
+  .practice-hint {
+    display: none;
+  }
+
+  .practice-bar {
+    padding: 4px 8px;
+    gap: 3px;
+  }
+}

@@ -30,7 +30,7 @@ function fmtEv(value) {
   return `${sign}${Math.abs(value).toFixed(1)}`;
 }
 
-export function FeedbackModal({ feedback, judgment, record, onNext, onClose }) {
+export function FeedbackModal({ feedback, judgment, record, onNext, onClose, onCoach }) {
   const fb = feedback;
   const [plainMode, setPlainMode] = useState(loadPlainMode);
   const togglePlainMode = () => {
@@ -69,6 +69,15 @@ export function FeedbackModal({ feedback, judgment, record, onNext, onClose }) {
           </button>
         </div>
         <div className="result-line">{fb.summary}</div>
+        {fb.grade && (
+          <div className={`fb-grade fb-grade-${fb.grade.level}`}>
+            <span className="fb-grade-badge">
+              {fb.grade.icon} {fb.grade.label}
+            </span>
+            {fb.grade.evText && <span className="fb-grade-ev">{fb.grade.evText}</span>}
+            <span className="fb-grade-hint">{fb.grade.hint}</span>
+          </div>
+        )}
 
         {plainMode ? (
           <div className="fb-plain-card">
@@ -190,6 +199,11 @@ export function FeedbackModal({ feedback, judgment, record, onNext, onClose }) {
           </>
         )}
 
+        {onCoach && (
+          <button type="button" className="btn btn-ghost fb-coach-btn" onClick={onCoach}>
+            教练这手会怎么打
+          </button>
+        )}
         <div className="fb-actions">
           <button className="btn btn-ghost" onClick={onClose}>
             关闭，看牌桌
