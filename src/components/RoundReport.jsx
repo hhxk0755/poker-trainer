@@ -67,6 +67,7 @@ export function RoundReport({ report, onStartPractice, bbAmount }) {
         <div className="fb-label">本轮重点 · 只改 1 个</div>
         <div className="round-focus-title">{focus.title}</div>
         <div className="round-focus-basis">{focus.basis}</div>
+        <div className="round-focus-note">本轮重点只作评估提示，不改发牌。</div>
         {onStartPractice && (
           <>
             <div className="round-practice-picker">

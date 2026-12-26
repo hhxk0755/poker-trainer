@@ -5129,3 +5129,314 @@ textarea {
     min-height: 22px;
   }
 }
+
+/* ---------- 真实筹码 / 对手心态 / 训练模式 ---------- */
+
+.topbar-chips {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-content: center;
+  gap: 3px 4px;
+}
+
+.topbar-chips .chip {
+  font-size: 10px;
+  padding: 1px 6px;
+}
+
+.chip-stack {
+  color: #ffe6a3;
+  background: rgba(242, 193, 78, 0.16);
+  border: 1px solid rgba(242, 193, 78, 0.35);
+  font-variant-numeric: tabular-nums;
+}
+
+.chip-net {
+  font-variant-numeric: tabular-nums;
+}
+
+.chip-net.is-pos {
+  color: #6ee7b7;
+  background: rgba(110, 231, 183, 0.12);
+}
+
+.chip-net.is-neg {
+  color: #f19a9a;
+  background: rgba(241, 154, 154, 0.12);
+}
+
+.topup-btn {
+  border: 1px solid rgba(242, 193, 78, 0.65);
+  background: rgba(242, 193, 78, 0.22);
+  color: #ffe6a3;
+  font-weight: 800;
+  cursor: pointer;
+  line-height: 1.35;
+}
+
+.topup-btn:active {
+  transform: scale(0.96);
+}
+
+.training-opp-box {
+  margin-top: 7px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(242, 193, 78, 0.3);
+  background: rgba(242, 193, 78, 0.06);
+}
+
+.setup-sublabel {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #ffe6a3;
+}
+
+.setup-note-soft {
+  margin-top: 3px;
+  font-size: 10px;
+  color: #7f9d90;
+}
+
+.seat.out {
+  opacity: 0.56;
+  filter: grayscale(0.35);
+}
+
+.seat-out-state {
+  color: #f2c14e;
+  background: rgba(242, 193, 78, 0.12);
+  border: 1px solid rgba(242, 193, 78, 0.3);
+}
+
+.table-popover-mentality {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border-left: 3px solid #f2c14e;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.table-popover-mentality.short {
+  border-left-color: #7dd3fc;
+}
+
+.table-popover-mentality.deep {
+  border-left-color: #f2c14e;
+}
+
+.table-popover-mentality-title {
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffe6a3;
+}
+
+.table-popover-mentality-note {
+  font-size: 10px;
+  color: #9db8ac;
+}
+
+.round-focus-note {
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: #8fb0a3;
+}
+
+.settlement-card {
+  gap: 8px;
+  border-color: rgba(242, 193, 78, 0.55);
+  background: linear-gradient(165deg, rgba(17, 45, 34, 0.99), rgba(5, 17, 13, 0.99));
+}
+
+.settlement-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #f2c14e;
+}
+
+.settlement-title {
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1.3;
+  color: #fff;
+}
+
+.settlement-sub {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #b9d8ca;
+}
+
+.settlement-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.settlement-stat {
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settlement-stat-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #8fb0a3;
+}
+
+.settlement-stat-value {
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1.2;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.settlement-stat-value.pos {
+  color: #6ee7b7;
+}
+
+.settlement-stat-value.neg {
+  color: #f19a9a;
+}
+
+.settlement-meta {
+  font-size: 10.5px;
+  color: #9db8ac;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.settlement-section {
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settlement-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.settlement-section .fb-label {
+  margin-bottom: 0;
+}
+
+.settlement-hint {
+  font-size: 10px;
+  color: #7f9d90;
+}
+
+.settlement-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.settlement-tag-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.settlement-tag-name {
+  flex: none;
+  width: 72px;
+  font-weight: 700;
+  color: #ffb4b4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settlement-tag-bar {
+  flex: 1;
+  min-width: 30px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.settlement-tag-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f2c14e, #f19a9a);
+}
+
+.settlement-tag-num {
+  flex: none;
+  font-size: 10.5px;
+  color: #cfe6dc;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.settlement-empty {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #9db8ac;
+}
+
+.settlement-focus {
+  border-left: 3px solid #f2c14e;
+  background: rgba(242, 193, 78, 0.07);
+}
+
+.settlement-focus-title {
+  font-size: 15px;
+  font-weight: 900;
+  color: #ffe6a3;
+}
+
+.settlement-focus-basis {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #e9f3ee;
+}
+
+.settlement-focus-goal {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: #b9f7df;
+}
+
+@media (max-height: 700px) {
+  .settlement-card {
+    gap: 6px;
+  }
+
+  .settlement-title {
+    font-size: 17px;
+  }
+
+  .settlement-section {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .settlement-stat-value {
+    font-size: 17px;
+  }
+}

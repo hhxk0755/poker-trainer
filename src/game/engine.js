@@ -3,6 +3,12 @@ import { evalBest, compareEval, handName, handStrength } from './evaluator.js';
 import { OPPONENT_IDS } from './opponents.js';
 import { getPracticePlan, matchesHandType, normalizeHandTypeFilter, normalizeOpponentType, normalizePracticeDepth } from './practice.js';
 import {
+  DEFAULT_TRAINING_OPPONENT,
+  normalizeTrainingMode,
+  normalizeTrainingOpponent,
+} from './config.js';
+import { getStackMentality } from './chips.js';
+import {
   BET_SIZING,
   OPPONENT_DEFAULTS,
   POSITIONS_BY_TABLE,
@@ -142,6 +148,21 @@ export function createHand({
   handFilter = undefined,
   opponentType = undefined,
   depth = undefined,
+  trainingMode = undefined,
+  trainingOpponent = undefined,
+  carry = undefined,
+  carrySeats = undefined,
+  carryPlayers = undefined,
+  previousPlayers = undefined,
+  players: carriedPlayersInput = undefined,
+  stacks = undefined,
+  playerStacks = undefined,
+  types = undefined,
+  playerTypes = undefined,
+  outSeats = undefined,
+  out: outArg = undefined,
+  activeSeats = undefined,
+  heroStack = undefined,
 } = {}) {
   const size = normalizeTableSize(tableSize);
   const direct = {};
@@ -179,11 +200,22 @@ export function createHand({
   }
   const depthValue = resolvedDepth;
 
+  const mode =
+    trainingMode === undefined || trainingMode === null
+      ? 'real'
+      : normalizeTrainingMode(trainingMode);
+  const trainOpp = normalizeTrainingOpponent(trainingOpponent);
+
   let style;
   const optHasOpp = opts && (hasOwn(opts, 'opponentType') || hasOwn(opts, 'opponentStyle'));
   if (optHasOpp) {
     const raw = hasOwn(opts, 'opponentType') ? opts.opponentType : opts.opponentStyle;
     style = normalizeOpponentType(raw) || 'mix';
+  } else if (mode === 'opponent') {
+    style =
+      normalizeOpponentType(trainingOpponent) ||
+      normalizeOpponentType(opponentStyle) ||
+      DEFAULT_TRAINING_OPPONENT;
   } else if (opponentStyle !== undefined && opponentStyle !== null) {
     style = opponentStyle;
   } else if (plan?.configPatch?.opponentStyle) {
@@ -194,9 +226,15 @@ export function createHand({
   if (style !== 'mix' && !OPPONENT_DEFAULTS[style]) style = 'mix';
 
   const seats = getPositions(size);
+  const basePositionPool =
+    plan && plan.positions && plan.positions.length ? plan.positions.slice() : seats.slice();
+  let positionPool = basePositionPool;
+  if (mode === 'preflop') {
+    const withoutBb = basePositionPool.filter((p) => p !== 'BB');
+    if (withoutBb.length) positionPool = withoutBb;
+  }
   let heroIndex;
-  const positionPool = plan && plan.positions && plan.positions.length ? plan.positions : seats;
-  if (plan) {
+  if (plan || mode === 'preflop') {
     const wanted =
       heroSeat !== 'random' &&
       heroSeat != null &&
@@ -214,28 +252,187 @@ export function createHand({
         : seatIdx;
   }
 
+  const carryObj =
+    carry && !Array.isArray(carry)
+      ? Array.isArray(carry.seats)
+        ? carry.seats
+        : Array.isArray(carry.players)
+          ? carry.players
+          : carry
+      : carry;
+  const rawCarryList = [
+    carrySeats,
+    carryPlayers,
+    previousPlayers,
+    carriedPlayersInput,
+    Array.isArray(carry) ? carry : null,
+    Array.isArray(carryObj) ? carryObj : null,
+  ].find((x) => Array.isArray(x) && x.length);
+  const objectStackArg =
+    Array.isArray(stacks) && stacks.some((x) => x && typeof x === 'object') ? stacks : null;
+  const objectPlayerStackArg =
+    Array.isArray(playerStacks) && playerStacks.some((x) => x && typeof x === 'object')
+      ? playerStacks
+      : null;
+  const rawCarryListFinal =
+    rawCarryList ||
+    objectPlayerStackArg ||
+    objectStackArg ||
+    (stacks && !Array.isArray(stacks) && typeof stacks === 'object' ? stacks : null) ||
+    (playerStacks && !Array.isArray(playerStacks) && typeof playerStacks === 'object'
+      ? playerStacks
+      : null);
+  const stackArrayArg =
+    Array.isArray(stacks) && !objectStackArg
+      ? stacks
+      : Array.isArray(playerStacks) && !objectPlayerStackArg
+        ? playerStacks
+        : null;
+  const typeArrayArg = Array.isArray(playerTypes)
+    ? playerTypes
+    : Array.isArray(types)
+      ? types
+      : null;
+  const outArrayArg = Array.isArray(outSeats)
+    ? outSeats
+    : Array.isArray(outArg)
+      ? outArg
+      : null;
+
+  const stackFromSource = (source, seat) => {
+    if (!source) return undefined;
+    if (Array.isArray(source)) {
+      if (source[seat] == null) return undefined;
+      const n = Number(source[seat]);
+      return Number.isFinite(n) ? n : undefined;
+    }
+    if (typeof source === 'object') {
+      const raw = hasOwn(source, seat) ? source[seat] : source[String(seat)];
+      if (raw == null) return undefined;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : undefined;
+    }
+    return undefined;
+  };
+
+  const carryHasHero = Array.isArray(rawCarryListFinal)
+    ? rawCarryListFinal.some((x) => x && x.isHero)
+    : false;
   const mixOrder = shuffle(OPPONENT_IDS);
   let mixIdx = 0;
+  const nextMixType = () => {
+    if (style === 'mix') {
+      const t = mixOrder[mixIdx % mixOrder.length];
+      mixIdx++;
+      return t;
+    }
+    return style;
+  };
 
-  const players = seats.map((position, seat) => {
-    const isHero = seat === heroIndex;
-    let type = null;
-    if (!isHero) {
-      if (style === 'mix') {
-        type = mixOrder[mixIdx % mixOrder.length];
-        mixIdx++;
+  const occupants = seats.map((position, seat) => {
+    let entry = null;
+    if (Array.isArray(rawCarryListFinal)) {
+      const directEntry = rawCarryListFinal[seat];
+      if (directEntry && (directEntry.seat === undefined || directEntry.seat === seat)) {
+        entry = directEntry;
       } else {
-        type = style;
+        entry = rawCarryListFinal.find((x) => x && x.seat === seat) || null;
       }
     }
+    const stackSource = entry
+      ? undefined
+      : stackArrayArg ||
+        (rawCarryListFinal && !Array.isArray(rawCarryListFinal)
+          ? rawCarryListFinal
+          : rawCarryListFinal && !carryHasHero
+            ? null
+            : null);
+    const fromStackArr =
+      stackSource != null
+        ? stackFromSource(stackSource, seat)
+        : stackFromSource(stackArrayArg, seat);
+    const fromObjectCarry =
+      !entry &&
+      rawCarryListFinal &&
+      typeof rawCarryListFinal === 'object' &&
+      !Array.isArray(rawCarryListFinal)
+        ? stackFromSource(rawCarryListFinal, seat)
+        : undefined;
+    const entryStack =
+      entry && entry.stack !== undefined && entry.stack !== null ? Number(entry.stack) : undefined;
+    const rawStack =
+      entryStack !== undefined && Number.isFinite(entryStack)
+        ? entryStack
+        : fromObjectCarry !== undefined
+          ? fromObjectCarry
+          : fromStackArr !== undefined
+            ? fromStackArr
+            : depthValue;
+    const stack = Number.isFinite(Number(rawStack)) && Number(rawStack) > 0 ? round2(Number(rawStack)) : 0;
+    const isHero =
+      rawCarryListFinal && carryHasHero ? !!(entry && entry.isHero) : seat === heroIndex;
+
+    let type = null;
+    if (!isHero) {
+      const entryType = entry?.type;
+      const arrType = typeArrayArg ? typeArrayArg[seat] : undefined;
+      if (entryType && OPPONENT_DEFAULTS[entryType]) type = entryType;
+      else if (arrType && OPPONENT_DEFAULTS[arrType]) type = arrType;
+      else type = nextMixType();
+    }
+
+    let isOut = false;
+    if (!isHero) {
+      if (outArrayArg) isOut = !!outArrayArg[seat];
+      else if (outArg && typeof outArg === 'object') {
+        isOut = !!(hasOwn(outArg, seat) ? outArg[seat] : outArg[String(seat)]);
+      }
+      if (entry && entry.out) isOut = true;
+      if (entry && entry.folded && entry.out) isOut = true;
+      if (stack <= 1e-9) isOut = true;
+      if (Array.isArray(activeSeats)) isOut = isOut || !activeSeats.includes(seat);
+    }
+    return { isHero, type, stack, out: isOut };
+  });
+
+  let currentHeroIdx = occupants.findIndex((o) => o.isHero);
+  if (currentHeroIdx < 0) {
+    occupants[heroIndex].isHero = true;
+    occupants[heroIndex].type = null;
+    occupants[heroIndex].out = false;
+    currentHeroIdx = heroIndex;
+  }
+  if (currentHeroIdx !== heroIndex) {
+    const tmp = occupants[heroIndex];
+    occupants[heroIndex] = occupants[currentHeroIdx];
+    occupants[currentHeroIdx] = tmp;
+  }
+  const heroOcc = occupants[heroIndex];
+  heroOcc.isHero = true;
+  heroOcc.type = null;
+  heroOcc.out = false;
+  if (
+    !rawCarryListFinal &&
+    stackArrayArg == null &&
+    heroStack !== undefined &&
+    heroStack !== null &&
+    Number.isFinite(Number(heroStack))
+  ) {
+    const hs = Number(heroStack);
+    heroOcc.stack = hs > 0 ? round2(hs) : 0;
+  }
+
+  const players = seats.map((position, seat) => {
+    const occ = occupants[seat];
     return {
       seat,
       position,
-      isHero,
-      type,
-      stack: depthValue,
+      isHero: occ.isHero,
+      type: occ.isHero ? null : occ.type,
+      stack: occ.stack,
+      out: occ.isHero ? false : !!occ.out,
       hole: [],
-      folded: false,
+      folded: occ.isHero ? false : !!occ.out,
       allIn: false,
       bet: 0,
       committed: 0,
@@ -246,6 +443,41 @@ export function createHand({
     };
   });
 
+  const configOut = {
+    heroSeat: seats[heroIndex],
+    stackDepth: depthValue,
+    opponentStyle: style,
+    tableSize: size,
+  };
+  if (trainingMode !== undefined && trainingMode !== null) {
+    configOut.trainingMode = mode;
+    configOut.trainingOpponent = trainOpp;
+  }
+
+  const activeCount = players.filter((p) => !p.out && p.stack > 1e-9).length;
+  if (activeCount < 2 || players[heroIndex].stack <= 1e-9) {
+    return {
+      handId: makeId(),
+      config: configOut,
+      heroSeat: heroIndex,
+      players,
+      deck: makeDeck(),
+      board: [],
+      street: 'preflop',
+      currentBet: 0,
+      minRaiseTo: BB_AMOUNT,
+      actor: null,
+      phase: 'hand-over',
+      handOverReason: 'session-over',
+      winners: [],
+      showdown: [],
+      potFinal: 0,
+      log: [{ street: 'preflop', kind: 'info', text: '牌桌已无人可继续，本轮结束' }],
+      heroHistory: [],
+    };
+  }
+
+  const activePlayers = players.filter((p) => !p.out);
   const deck = shuffle(makeDeck());
   const handFilters = plan?.handTypes || null;
   if (handFilters && handFilters.length) {
@@ -253,33 +485,44 @@ export function createHand({
     if (heroPair) {
       removeFromDeck(deck, heroPair);
       players[heroIndex].hole = heroPair;
-      for (const p of players) {
+      for (const p of activePlayers) {
         if (p.isHero) continue;
         p.hole = [deck.pop(), deck.pop()];
       }
     } else {
-      for (const p of players) {
+      for (const p of activePlayers) {
         p.hole = [deck.pop(), deck.pop()];
       }
     }
   } else {
-    for (const p of players) {
+    for (const p of activePlayers) {
       p.hole = [deck.pop(), deck.pop()];
     }
   }
 
   const postBlind = (p, amt) => {
-    p.stack = round2(p.stack - amt);
-    p.bet = round2(p.bet + amt);
-    p.committed = round2(p.committed + amt);
+    const paid = Math.min(amt, Math.max(0, p.stack));
+    p.stack = round2(p.stack - paid);
+    p.bet = round2(p.bet + paid);
+    p.committed = round2(p.committed + paid);
+    if (p.stack <= 1e-9) {
+      p.stack = 0;
+      p.allIn = true;
+    }
   };
-  const n = players.length;
-  postBlind(players[n - 2], SB_AMOUNT);
-  postBlind(players[n - 1], BB_AMOUNT);
+  const activeSeatIdx = players.filter((p) => !p.out).map((p) => p.seat);
+  const sbSeat = activeSeatIdx[activeSeatIdx.length - 2];
+  const bbSeat = activeSeatIdx[activeSeatIdx.length - 1];
+  postBlind(players[sbSeat], SB_AMOUNT);
+  postBlind(players[bbSeat], BB_AMOUNT);
 
-  return {
+  let firstActor = players.findIndex((p) => !p.out && !p.allIn);
+  if (firstActor < 0) firstActor = players.findIndex((p) => !p.out);
+  if (firstActor < 0) firstActor = 0;
+
+  const state = {
     handId: makeId(),
-    config: { heroSeat: seats[heroIndex], stackDepth: depthValue, opponentStyle: style, tableSize: size },
+    config: configOut,
     heroSeat: heroIndex,
     players,
     deck,
@@ -287,7 +530,7 @@ export function createHand({
     street: 'preflop',
     currentBet: BB_AMOUNT,
     minRaiseTo: BB_AMOUNT * 2,
-    actor: 0,
+    actor: firstActor,
     phase: 'betting',
     handOverReason: null,
     winners: [],
@@ -299,6 +542,46 @@ export function createHand({
     ],
     heroHistory: [],
   };
+
+  if (mode === 'preflop') {
+    state.log.push({
+      street: 'preflop',
+      kind: 'info',
+      text: '翻前专项：每手都发到翻前决策场景（所有起手牌都可打）',
+    });
+  } else if (mode === 'opponent') {
+    const oppName = OPPONENT_DEFAULTS[trainOpp]?.name || trainOpp;
+    state.log.push({
+      street: 'preflop',
+      kind: 'info',
+      text: `对手专项：整轮专注对${oppName}`,
+    });
+  } else if (mode === 'postflop') {
+    state.log.push({
+      street: 'preflop',
+      kind: 'info',
+      text: '翻后专项：翻前全部跟注，直接进入翻牌',
+    });
+    for (const p of state.players) {
+      if (p.out || p.folded) continue;
+      const need = Math.max(0, round2(BB_AMOUNT - p.bet));
+      if (need > 0) {
+        const paid = Math.min(need, p.stack);
+        p.stack = round2(p.stack - paid);
+        p.bet = round2(p.bet + paid);
+        p.committed = round2(p.committed + paid);
+        if (p.stack <= 1e-9) {
+          p.stack = 0;
+          p.allIn = true;
+        }
+      }
+      p.hasActed = true;
+    }
+    state.currentBet = BB_AMOUNT;
+    return finishStreet(state);
+  }
+
+  return state;
 }
 
 function buildPresets(state, l) {
@@ -664,7 +947,12 @@ export function decideOpponent(state, p) {
   const toCall = l.toCall;
   const pot = totalPot(state);
   const street = state.street;
-  const strength = handStrength(p.hole, state.board);
+  const mentality = getStackMentality(p.stack);
+  const baseStrength = handStrength(p.hole, state.board);
+  const strength =
+    mentality.strengthShift === 0
+      ? baseStrength
+      : clamp(baseStrength + mentality.strengthShift, 0, 100);
   const posF = getPositionVpipFactor(p.position, tableSize);
   const fold = { type: 'fold' };
   const check = { type: 'check' };
@@ -679,6 +967,7 @@ export function decideOpponent(state, p) {
   const countLimpers = () =>
     state.players.filter(
       (x) =>
+        !x.out &&
         x.position !== 'BB' &&
         x.position !== 'SB' &&
         x.committed >= BB_AMOUNT - 1e-9 &&
@@ -694,6 +983,8 @@ export function decideOpponent(state, p) {
       else if (strength >= 58) raiseP = 42 + (t.raise - 20) * 0.6;
       else if (strength >= 42) raiseP = 18 + (t.raise - 20) * 0.4;
       else raiseP = t.bluff * 0.6;
+      raiseP *= mentality.aggro;
+      if (strength < 42) raiseP *= mentality.bluff;
       raiseP = clamp(raiseP, 2, 84);
       if (roll(raiseP)) return raiseTo(openRaiseSize(p.position, tableSize, countLimpers()));
       return check;
@@ -705,14 +996,17 @@ export function decideOpponent(state, p) {
       // 价值下注：2/3～满池，牌力越强越接近满池；强牌保留慢打概率
       betP = clamp(70 + (t.cbet - 45) * 0.25 + (strength - 62) * 0.4, 50, 84);
       size = pot * valueBetFraction(strength);
+      betP = clamp(betP * mentality.aggro, 2, 96);
     } else if (strength >= 42) {
       // 持续下注：1/3～1/2 池，干面小、湿面大
       betP = clamp(t.cbet * (0.8 + (posF - 1) * 0.5) + (strength - 42) * 0.7, 8, 80);
       size = pot * cbetFraction(state.board);
+      betP = clamp(betP * mentality.aggro, 2, 96);
     } else {
       // 诈唬下注：1/3～1/2 池，弱牌也有小概率开火
       betP = clamp(t.bluff * 0.75 + (strength - 20) * 0.2, 2, 40);
       size = pot * bluffBetFraction();
+      betP = clamp(betP * mentality.aggro * mentality.bluff, 2, 60);
     }
     if (roll(betP)) return raiseTo(size);
     return check;
@@ -722,9 +1016,9 @@ export function decideOpponent(state, p) {
 
   if (street === 'preflop' && state.currentBet <= BB_AMOUNT + 1e-9) {
     const style = clamp(t.vpip / 45, 0.35, 1.65);
-    let enterP = curveAt(PREFLOP_ENTER_CURVE, strength) * style * posF;
+    let enterP = curveAt(PREFLOP_ENTER_CURVE, strength) * style * posF * mentality.enter;
     if (strength >= 78) enterP = 100;
-    else if (strength >= 62) enterP = Math.max(enterP, 72);
+    else if (strength >= 62) enterP = Math.max(enterP, 72 * mentality.enter);
     enterP = clamp(enterP, 2.5, 100);
     if (!roll(enterP)) return fold;
 
@@ -734,6 +1028,8 @@ export function decideOpponent(state, p) {
     else if (strength >= 52) raiseP = 34 + (t.raise - 15) * 0.6 + (strength - 60) * 0.2;
     else if (strength >= 40) raiseP = 16 + (t.raise - 15) * 0.6;
     else raiseP = t.bluff * 0.8;
+    raiseP *= mentality.aggro;
+    if (strength < 40) raiseP *= mentality.bluff;
     raiseP = clamp(raiseP, 2, 84);
     if (roll(raiseP)) {
       return raiseTo(openRaiseSize(p.position, tableSize, countLimpers()));
@@ -746,9 +1042,9 @@ export function decideOpponent(state, p) {
   if (street === 'preflop') {
     const callStyle = clamp(0.92 + t.call / 200 - t.fold / 500, 0.86, 1.28);
     const posDef = 1 + (posF - 1) * 0.55;
-    let continueP = curveAt(PREFLOP_DEFEND_CURVE, strength) * callStyle * posDef;
+    let continueP = curveAt(PREFLOP_DEFEND_CURVE, strength) * callStyle * posDef * mentality.defend;
     if (strength >= 82) continueP = 100;
-    else if (strength >= 72) continueP = Math.max(continueP, 90);
+    else if (strength >= 72) continueP = Math.max(continueP, 90 * mentality.defend);
     continueP = clamp(continueP, 2.5, 100);
     if (!roll(continueP)) return fold;
 
@@ -757,6 +1053,8 @@ export function decideOpponent(state, p) {
     else if (strength >= 62) raiseP = 30 + (t.raise - 20) * 0.6;
     else if (strength >= 48) raiseP = 12 + (t.raise - 20) * 0.45;
     else raiseP = t.bluff * 0.45;
+    raiseP *= mentality.aggro;
+    if (strength < 48) raiseP *= mentality.bluff;
     raiseP = clamp(raiseP, 2, 84);
     if (roll(raiseP)) return raiseTo(threeBetRaiseSize(state.currentBet, strength));
     return call;
@@ -767,9 +1065,10 @@ export function decideOpponent(state, p) {
   const posAdj = 1.03 + (posF - 1) * 0.45;
   const pressure = toCall > pot * 0.6 && strength < 58 ? 0.95 : 1;
   const callStyle = clamp(0.92 + t.call / 200 - t.fold / 500, 0.86, 1.28);
-  let continueP = curveAt(POSTFLOP_CONTINUE_CURVE, strength) * callStyle * posAdj * pressure;
+  let continueP =
+    curveAt(POSTFLOP_CONTINUE_CURVE, strength) * callStyle * posAdj * pressure * mentality.continue;
   if (strength >= 80) continueP = 100;
-  else if (strength >= 68) continueP = Math.max(continueP, 90);
+  else if (strength >= 68) continueP = Math.max(continueP, 90 * mentality.continue);
   continueP = clamp(continueP, 2.5, 100);
   if (!roll(continueP)) return fold;
 
@@ -778,6 +1077,8 @@ export function decideOpponent(state, p) {
   else if (strength >= 64) raiseP = 22 + (t.raise - 20) * 0.5;
   else if (strength >= 48) raiseP = 8 + (t.raise - 20) * 0.35;
   else raiseP = t.bluff * 0.4;
+  raiseP *= mentality.aggro;
+  if (strength < 48) raiseP *= mentality.bluff;
   raiseP = clamp(raiseP, 2, 84);
   if (roll(raiseP)) return raiseTo(postflopRaiseSize(state.currentBet, strength));
   return call;

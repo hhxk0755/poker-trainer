@@ -3220,3 +3220,470 @@ assert.equal(
 
   console.log('OK laoqian file BGM checks');
 }
+
+/* ---------- 新增：真实筹码 / 对手筹码心态 / 训练模式 ---------- */
+
+{
+  const chips = await import('../src/game/chips.js');
+  const configMod = await import('../src/game/config.js');
+  const engineMod = await import('../src/game/engine.js');
+  const fsNew = await import('node:fs');
+  const readSrcNew = (rel) =>
+    fsNew.readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+  assert.equal(chips.DEFAULT_STARTING_STACK, 200, 'default starting stack is 200bb');
+  assert.deepEqual(
+    [...chips.STARTING_STACK_OPTIONS],
+    [100, 200, 300, 500],
+    'starting stack options are 100/200/300/500bb',
+  );
+  assert.equal(configMod.DEFAULT_STARTING_STACK, 200, 'config re-exports default stack');
+  assert.ok(
+    configMod.STARTING_STACK_OPTIONS.includes(300),
+    'config re-exports starting stack options',
+  );
+  assert.equal(configMod.resolveStartingStack({}), 200);
+  assert.equal(configMod.resolveStartingStack({ startingStack: 300 }), 300);
+  assert.equal(configMod.resolveStartingStack({ startingStack: 0 }), 200);
+  assert.equal(configMod.normalizeStartingStack('250'), 250);
+  assert.equal(configMod.normalizeConfig({}).startingStack, undefined, 'legacy config keeps 4 keys');
+  assert.equal(configMod.normalizeConfig({}).trainingMode, undefined, 'legacy config has no mode key');
+  const extraCfg = configMod.normalizeConfig({
+    startingStack: 300,
+    trainingMode: 'opponent',
+    trainingOpponent: 'fish',
+  });
+  assert.equal(extraCfg.startingStack, 300);
+  assert.equal(extraCfg.trainingMode, 'opponent');
+  assert.equal(extraCfg.trainingOpponent, 'fish');
+  assert.deepEqual(
+    [...configMod.TRAINING_MODE_IDS],
+    ['real', 'preflop', 'postflop', 'opponent'],
+    'four training modes exist',
+  );
+  assert.equal(configMod.resolveTrainingMode({}), 'real');
+  assert.equal(configMod.resolveTrainingMode({ trainingMode: 'preflop' }), 'preflop');
+  assert.equal(configMod.resolveTrainingMode({ trainingMode: 'nope' }), 'real');
+  assert.equal(configMod.resolveTrainingOpponent({}), 'calling-station');
+  assert.equal(configMod.resolveTrainingOpponent({ trainingOpponent: 'fish' }), 'fish');
+  assert.equal(configMod.normalizeTrainingOpponent('nope'), 'calling-station');
+
+  /* --- 起始筹码 / 每手筹码保留 --- */
+
+  const h200 = engineMod.createHand({
+    heroSeat: 'UTG',
+    stackDepth: 200,
+    opponentStyle: 'mix',
+    tableSize: 6,
+  });
+  assert.equal(h200.players[h200.heroSeat].stack, 200, 'hero starts with 200bb');
+  assert.equal(h200.players.find((p) => p.position === 'SB').stack, 199.5);
+  assert.equal(h200.players.find((p) => p.position === 'BB').stack, 199);
+  const total200 = h200.players.reduce((a, p) => a + p.stack, 0) + engineMod.totalPot(h200);
+  assert.ok(Math.abs(total200 - 1200) < 1e-9, '6 players x 200bb conserved at hand start');
+
+  const prevHand = engineMod.createHand({
+    heroSeat: 'UTG',
+    stackDepth: 200,
+    opponentStyle: 'mix',
+    tableSize: 6,
+  });
+  prevHand.players[0].stack = 155.5;
+  prevHand.players[1].stack = 320;
+  prevHand.players[2].stack = 0;
+  const prevBtnType = prevHand.players[3].type;
+  const carrySeats = chips.buildCarrySeatsFromPlayers(prevHand.players);
+  assert.equal(carrySeats.length, 6);
+  assert.equal(carrySeats[0].isHero, true);
+  assert.equal(carrySeats[1].stack, 320);
+  assert.equal(carrySeats[2].out, true, 'zero-stack opponent marked out in carry');
+  const carriedHand = engineMod.createHand({
+    heroSeat: 'BTN',
+    stackDepth: 200,
+    opponentStyle: 'mix',
+    tableSize: 6,
+    trainingMode: 'real',
+    carrySeats,
+  });
+  assert.equal(carriedHand.heroSeat, 3, 'hero sits at new seat');
+  assert.equal(carriedHand.players[3].isHero, true);
+  assert.equal(carriedHand.players[3].stack, 155.5, 'hero stack carries to next hand');
+  assert.equal(carriedHand.players[0].isHero, false);
+  assert.equal(carriedHand.players[0].type, prevBtnType, 'opponent identity/type moves with seat swap');
+  assert.equal(carriedHand.players[0].stack, 200, 'opponent stack carries through hero seat swap');
+  assert.equal(carriedHand.players[1].stack, 320, 'other opponent stack carries over');
+  assert.equal(carriedHand.players[2].out, true, 'busted opponent stays out');
+  assert.equal(carriedHand.players[2].folded, true);
+  assert.equal(carriedHand.players[2].hole.length, 0, 'out opponent gets no cards');
+  assert.equal(carriedHand.players[4].stack, 199, 'carried stack posts new SB');
+  assert.equal(carriedHand.players[5].stack, 198, 'carried stack posts new BB');
+  assert.equal(carriedHand.actor, 0, 'action skips out seat');
+  const carriedCards = [
+    ...carriedHand.players.flatMap((p) => p.hole),
+    ...carriedHand.board,
+    ...carriedHand.deck,
+  ];
+  assert.equal(carriedCards.length, 52, 'out seat does not consume cards');
+  assert.equal(new Set(carriedCards).size, 52, 'all 52 cards unique in carried hand');
+
+  const arrHand = engineMod.createHand({
+    heroSeat: 'CO',
+    stackDepth: 200,
+    tableSize: 6,
+    stacks: [100, 0, 50, 200, 150, 80],
+    types: ['pro', 'fish', null, 'loose-passive', 'calling-station', 'tight-weak'],
+  });
+  assert.equal(arrHand.heroSeat, 2);
+  assert.equal(arrHand.players[2].isHero, true);
+  assert.equal(arrHand.players[2].stack, 50, 'explicit stacks array carries hero stack');
+  assert.equal(arrHand.players[0].stack, 100);
+  assert.equal(arrHand.players[0].type, 'pro');
+  assert.equal(arrHand.players[1].out, true, 'zero stack in array marked out');
+  assert.equal(arrHand.players[1].folded, true);
+  assert.equal(arrHand.players[1].hole.length, 0);
+  assert.equal(arrHand.players[3].type, 'loose-passive');
+  assert.equal(arrHand.players[4].stack, 149.5);
+  assert.equal(arrHand.players[5].stack, 79);
+
+  /* --- 筹码 session / 结算 --- */
+
+  const sess0 = chips.createChipSession({ startingStack: 200, tableSize: 6 });
+  assert.equal(sess0.startingStack, 200);
+  assert.equal(sess0.totalBuyIn, 200);
+  assert.equal(sess0.topUps, 0);
+  assert.equal(sess0.handsPlayed, 0);
+  assert.equal(sess0.ended, false);
+  assert.equal(chips.getSessionNet(sess0), 0);
+  const pWin = [
+    { isHero: true, seat: 0, stack: 250 },
+    { seat: 1, type: 'fish', stack: 200 },
+    { seat: 2, type: 'pro', stack: 0 },
+    { seat: 3, type: 'fish', stack: 200 },
+    { seat: 4, type: 'pro', stack: 200 },
+    { seat: 5, type: 'fish', stack: 200 },
+  ];
+  const s1 = chips.syncSessionFromPlayers(sess0, pWin);
+  assert.equal(s1.handsPlayed, 1, 'hand count increments');
+  assert.equal(s1.heroStack, 250);
+  assert.equal(s1.opponentsLeft, 4, 'busted opponent removed from opponentsLeft');
+  assert.equal(s1.ended, false);
+  assert.equal(chips.getSessionNet(s1), 50);
+  assert.equal(chips.formatSignedBb(50), '+50');
+  assert.equal(chips.formatSignedBb(-12.5), '-12.5');
+  assert.equal(chips.formatSignedBb(0), '0');
+  const sBust = chips.syncSessionFromPlayers(
+    s1,
+    pWin.map((p, i) => (i === 0 ? { ...p, stack: 0 } : p)),
+  );
+  assert.equal(sBust.ended, true, 'hero bust ends session');
+  assert.equal(sBust.endReason, 'hero-bust');
+  const sLast = chips.syncSessionFromPlayers(
+    s1,
+    pWin.map((p, i) => (i === 0 ? p : { ...p, stack: 0 })),
+  );
+  assert.equal(sLast.ended, true, 'all opponents bust ends session');
+  assert.equal(sLast.endReason, 'last-player');
+  assert.equal(sLast.opponentsLeft, 0);
+  assert.equal(sLast.heroStack, 250);
+
+  /* --- 补码 --- */
+
+  assert.deepEqual(chips.topUpStack(150, 200), { stack: 200, amount: 50, toppedUp: true });
+  assert.deepEqual(chips.topUpStack(200, 200), { stack: 200, amount: 0, toppedUp: false });
+  assert.deepEqual(chips.topUpStack(0, 200), { stack: 0, amount: 0, toppedUp: false });
+  const top1 = chips.topUpSession(s1, 150);
+  assert.equal(top1.toppedUp, true);
+  assert.equal(top1.amount, 50);
+  assert.equal(top1.session.heroStack, 200);
+  assert.equal(top1.session.totalBuyIn, 250);
+  assert.equal(top1.session.topUps, 1);
+  assert.equal(chips.getSessionNet(top1.session, 200), -50, 'top-up keeps net loss unchanged');
+  assert.equal(chips.canTopUp(top1.session, 200), false);
+  assert.equal(chips.canTopUp(top1.session, 120), true);
+  assert.equal(chips.canTopUp(sBust, 120), false, 'ended session cannot top up');
+  const top2 = chips.topUpSession(top1.session, 120);
+  assert.equal(top2.toppedUp, true);
+  assert.equal(top2.amount, 80);
+  assert.equal(top2.session.totalBuyIn, 330);
+  assert.equal(top2.session.topUps, 2, 'top-ups are unlimited');
+  const gTop = engineMod.createHand({
+    heroSeat: 'UTG',
+    stackDepth: 200,
+    opponentStyle: 'mix',
+    tableSize: 6,
+  });
+  gTop.players[0].stack = 120;
+  const sessTop = chips.createChipSession({ startingStack: 200, tableSize: 6 });
+  const tg = chips.topUpGameAndSession(gTop, sessTop);
+  assert.equal(tg.toppedUp, true);
+  assert.equal(tg.amount, 80);
+  assert.notEqual(tg.game, gTop, 'top-up game is cloned');
+  assert.equal(tg.game.players[0].stack, 200);
+  assert.equal(gTop.players[0].stack, 120, 'original game is not mutated');
+  assert.equal(tg.session.heroStack, 200);
+  assert.equal(tg.session.totalBuyIn, 280);
+  assert.equal(tg.session.topUps, 1);
+  assert.ok(
+    tg.game.log.some((l) => String(l.text || '').includes('补码 80bb')),
+    'top-up logged',
+  );
+
+  /* --- 对手筹码心态 --- */
+
+  assert.equal(chips.SHORT_STACK_THRESHOLD, 50);
+  assert.equal(chips.BIG_STACK_THRESHOLD, 150);
+  assert.equal(chips.getStackMentality(49.99).id, 'short');
+  assert.equal(chips.getStackMentality(50).id, 'normal');
+  assert.equal(chips.getStackMentality(150).id, 'normal');
+  assert.equal(chips.getStackMentality(150.01).id, 'deep');
+  const shortM = chips.getStackMentality(30);
+  const deepM = chips.getStackMentality(300);
+  assert.ok(shortM.enter < 1 && shortM.bluff < 1 && shortM.aggro < 1 && shortM.continue < 1);
+  assert.ok(deepM.enter > 1 && deepM.bluff > 1 && deepM.aggro > 1 && deepM.continue > 1);
+
+  const withRoll = (r, fn) => {
+    const orig = Math.random;
+    Math.random = () => r;
+    try {
+      return fn();
+    } finally {
+      Math.random = orig;
+    }
+  };
+  const openSpot = (stack) => {
+    const s = engineMod.createHand({
+      heroSeat: 'BB',
+      stackDepth: 100,
+      opponentStyle: 'calling-station',
+    });
+    const p = s.players.find((x) => x.position === 'UTG');
+    p.hole = ['Qs', 'Jh'];
+    p.stack = stack;
+    s.actor = p.seat;
+    return s;
+  };
+  const preflopStats = (stack) => {
+    const s = openSpot(stack);
+    const p = s.players[s.actor];
+    let folds = 0;
+    let raises = 0;
+    for (let i = 0; i < 500; i++) {
+      const act = withRoll(i / 500, () => engineMod.decideOpponent(s, p));
+      if (act.type === 'fold') folds += 1;
+      else if (act.type === 'raise' || act.type === 'bet') raises += 1;
+    }
+    return { folds, raises };
+  };
+  const normalStats = preflopStats(100);
+  const shortStats = preflopStats(30);
+  const deepStats = preflopStats(300);
+  assert.ok(shortStats.folds > normalStats.folds, 'short stack folds more often');
+  assert.ok(deepStats.folds < normalStats.folds, 'deep stack folds less often');
+  assert.ok(shortStats.raises <= normalStats.raises, 'short stack raises no more often');
+  assert.ok(deepStats.raises > shortStats.raises, 'deep stack raises more often than short');
+
+  const bluffSpot = (stack) => {
+    const s = engineMod.createHand({
+      heroSeat: 'BB',
+      stackDepth: 100,
+      opponentStyle: 'calling-station',
+    });
+    const p = s.players.find((x) => x.position === 'BTN');
+    p.hole = ['3s', '4h'];
+    p.stack = stack;
+    s.actor = p.seat;
+    s.street = 'flop';
+    s.board = ['2c', '7d', 'Kh'];
+    s.currentBet = 0;
+    s.minRaiseTo = 1;
+    for (const q of s.players) {
+      q.bet = 0;
+      q.hasActed = false;
+    }
+    return s;
+  };
+  const bluffStats = (stack) => {
+    const s = bluffSpot(stack);
+    const p = s.players[s.actor];
+    let bets = 0;
+    for (let i = 0; i < 500; i++) {
+      const act = withRoll(i / 500, () => engineMod.decideOpponent(s, p));
+      if (act.type === 'bet') bets += 1;
+    }
+    return { bets };
+  };
+  const shortBluff = bluffStats(30);
+  const normalBluff = bluffStats(100);
+  const deepBluff = bluffStats(300);
+  assert.ok(shortBluff.bets < normalBluff.bets, 'short stack bluffs less often');
+  assert.ok(normalBluff.bets <= deepBluff.bets, 'deep stack bluffs at least as often');
+  assert.ok(deepBluff.bets > shortBluff.bets, 'deep stack bluffs more often than short');
+
+  /* --- 训练模式 --- */
+
+  const realDefault = engineMod.createHand({
+    heroSeat: 'UTG',
+    stackDepth: 200,
+    opponentStyle: 'mix',
+    tableSize: 6,
+  });
+  assert.equal(realDefault.config.trainingMode, undefined, 'legacy hand config unchanged');
+  const realMode = engineMod.createHand({
+    heroSeat: 'UTG',
+    stackDepth: 200,
+    opponentStyle: 'mix',
+    tableSize: 6,
+    trainingMode: 'real',
+  });
+  assert.equal(realMode.config.trainingMode, 'real');
+
+  for (let i = 0; i < 20; i++) {
+    const pre = engineMod.createHand({
+      heroSeat: 'BB',
+      stackDepth: 200,
+      opponentStyle: 'mix',
+      tableSize: 6,
+      trainingMode: 'preflop',
+    });
+    assert.notEqual(
+      pre.players[pre.heroSeat].position,
+      'BB',
+      'preflop mode always gives hero a preflop decision seat',
+    );
+    assert.equal(pre.players[pre.heroSeat].hole.length, 2, 'preflop mode deals all hands');
+    assert.equal(pre.street, 'preflop');
+    assert.equal(pre.phase, 'betting');
+  }
+  {
+    let pre = engineMod.createHand({
+      heroSeat: 'BB',
+      stackDepth: 200,
+      opponentStyle: 'mix',
+      tableSize: 6,
+      trainingMode: 'preflop',
+    });
+    let guard = 0;
+    while (pre.phase === 'betting' && pre.actor !== pre.heroSeat && guard < 30) {
+      pre = withRoll(0.999, () => engineMod.stepAuto(pre));
+      guard += 1;
+    }
+    assert.equal(pre.actor, pre.heroSeat, 'preflop mode reaches hero preflop turn');
+    const preLegal = engineMod.legalActions(pre);
+    assert.ok(preLegal && (preLegal.canCall || preLegal.canCheck));
+    pre = engineMod.heroAct(pre, preLegal.canCall ? { type: 'call' } : { type: 'check' });
+    guard = 0;
+    while (pre.phase === 'betting' && pre.street === 'preflop' && guard < 40) {
+      pre = withRoll(0.999, () => engineMod.stepAuto(pre));
+      guard += 1;
+    }
+    assert.equal(pre.street, 'flop', 'preflop mode can continue to the flop');
+    assert.equal(pre.board.length, 3, 'flop has 3 cards');
+  }
+
+  for (let i = 0; i < 20; i++) {
+    const post = engineMod.createHand({
+      heroSeat: 'random',
+      stackDepth: 200,
+      opponentStyle: 'mix',
+      tableSize: 6,
+      trainingMode: 'postflop',
+    });
+    assert.equal(post.street, 'flop', 'postflop mode starts on flop');
+    assert.equal(post.board.length, 3, 'postflop mode deals 3 board cards');
+    assert.equal(post.phase, 'betting');
+    assert.equal(engineMod.totalPot(post), 6, 'everyone matched BB before flop');
+    assert.ok(post.players.every((p) => Math.abs(p.stack - 199) < 1e-9));
+    const postCards = [
+      ...post.players.flatMap((p) => p.hole),
+      ...post.board,
+      ...post.deck,
+    ];
+    assert.equal(postCards.length, 52);
+    assert.equal(new Set(postCards).size, 52, 'postflop cards remain unique');
+  }
+
+  for (const type of ['calling-station', 'fish', 'loose-passive', 'tight-weak', 'pro']) {
+    const oppMode = engineMod.createHand({
+      heroSeat: 'UTG',
+      stackDepth: 200,
+      opponentStyle: 'mix',
+      tableSize: 6,
+      trainingMode: 'opponent',
+      trainingOpponent: type,
+    });
+    const opps = oppMode.players.filter((p) => !p.isHero);
+    assert.equal(opps.length, 5);
+    assert.ok(
+      opps.every((p) => p.type === type),
+      `opponent mode fixes every opponent to ${type}`,
+    );
+    assert.equal(oppMode.config.opponentStyle, type);
+    assert.equal(oppMode.config.trainingMode, 'opponent');
+    assert.equal(oppMode.config.trainingOpponent, type);
+  }
+
+  /* --- UI 接线与样式 --- */
+
+  const appSrcNew = readSrcNew('../src/App.jsx');
+  for (const part of [
+    '筹码 {fmtBb(liveHeroStack)} bb',
+    '本轮盈亏 {formatSignedBb(sessionNet)} bb',
+    '补码 +{fmtBb(topUpAmount)} bb',
+    'createChipSession',
+    'buildCarrySeatsFromPlayers',
+    'SessionSettlementModal',
+    'topUpGameAndSession',
+  ]) {
+    assert.ok(appSrcNew.includes(part), `app wires real chips: ${part}`);
+  }
+  const setupSrcNew = readSrcNew('../src/components/SetupPanel.jsx');
+  for (const part of [
+    '起始筹码',
+    '训练模式',
+    'STARTING_STACK_OPTIONS',
+    'TRAINING_MODES',
+    '专项对手',
+    '本轮重点只作评估提示，不改发牌。',
+  ]) {
+    assert.ok(setupSrcNew.includes(part), `setup exposes new option: ${part}`);
+  }
+  const settlementSrc = readSrcNew('../src/components/SessionSettlementModal.jsx');
+  for (const part of [
+    '错误标签分布',
+    '本轮重点',
+    '本轮手数',
+    '本轮盈亏',
+    '重新开始一轮',
+    '本轮重点只作评估提示，不改发牌。',
+  ]) {
+    assert.ok(settlementSrc.includes(part), `settlement modal contains: ${part}`);
+  }
+  const roundReportSrc = readSrcNew('../src/components/RoundReport.jsx');
+  assert.ok(
+    roundReportSrc.includes('本轮重点只作评估提示，不改发牌。'),
+    'round focus is assessment-only',
+  );
+  const tableSrcNew = readSrcNew('../src/components/Table.jsx');
+  assert.ok(tableSrcNew.includes('getStackMentality'), 'table shows opponent chip mentality');
+  assert.ok(tableSrcNew.includes('筹码心态'), 'table popover labels chip mentality');
+  const seatSrcNew = readSrcNew('../src/components/Seat.jsx');
+  assert.ok(seatSrcNew.includes('已下桌'), 'seat renders busted opponent state');
+  const cssSrcNew = readSrcNew('../src/styles.css');
+  for (const selector of [
+    '.chip-stack',
+    '.chip-net',
+    '.topup-btn',
+    '.training-opp-box',
+    '.seat.out',
+    '.table-popover-mentality',
+    '.round-focus-note',
+    '.settlement-card',
+    '.settlement-tag-row',
+  ]) {
+    assert.ok(cssSrcNew.includes(selector), `styles contains ${selector}`);
+  }
+
+  console.log(
+    'OK real chips / opponent stack mentality / training modes checks',
+  );
+}

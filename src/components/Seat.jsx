@@ -20,6 +20,7 @@ export function Seat({
     'seat',
     `slot-${slot}`,
     player.isHero ? 'hero' : '',
+    player.out ? 'out' : '',
     player.folded ? 'folded' : '',
     player.allIn ? 'allin' : '',
     isActing ? 'acting' : '',
@@ -66,7 +67,9 @@ export function Seat({
         <span className="seat-pos">{player.position}</span>
         <span className="seat-stack">{fmtBb(player.stack)}bb</span>
       </div>
-      {player.folded ? (
+      {player.out ? (
+        <div className="seat-state seat-out-state">已下桌</div>
+      ) : player.folded ? (
         <div className="seat-state">已弃牌</div>
       ) : opp ? (
         <div className="seat-type" style={{ background: opp.color }}>
@@ -78,9 +81,9 @@ export function Seat({
           你{player.revealed && player.handLabel ? ` · ${player.handLabel}` : ''}
         </div>
       )}
-      {showBet && player.allIn && !player.folded ? (
+      {showBet && !player.out && player.allIn && !player.folded ? (
         <div className="seat-bet" key="allin">全下</div>
-      ) : showBet && player.bet > 0 && !player.folded ? (
+      ) : showBet && !player.out && player.bet > 0 && !player.folded ? (
         <div className="seat-bet" key={`bet-${player.bet}`}>下注 {fmtBb(player.bet)}bb</div>
       ) : null}
       {winner ? <div className="seat-win">+{fmtBb(winner.amount)}bb</div> : null}

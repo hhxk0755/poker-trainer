@@ -2,6 +2,13 @@ import { useEffect, useState } from 'react';
 import { OPPONENTS, OPPONENT_IDS } from '../game/opponents.js';
 import { getPositions, TABLE_SIZE_ADJUST_TEXT } from '../game/reference.js';
 import { BB_AMOUNT_PRESETS, formatMoneyNote, normalizeBbAmount } from '../game/money.js';
+import {
+  STARTING_STACK_OPTIONS,
+  TRAINING_MODES,
+  resolveStartingStack,
+  resolveTrainingMode,
+  resolveTrainingOpponent,
+} from '../game/config.js';
 
 const POSITION_HINTS = {
   UTG: '早位 · 最紧',
@@ -34,6 +41,11 @@ export function SetupPanel({
     onChange({ ...config, tableSize: size, heroSeat });
   };
   const styleInfo = config.opponentStyle === 'mix' ? null : OPPONENTS[config.opponentStyle];
+  const startingStack = resolveStartingStack(config);
+  const trainingMode = resolveTrainingMode(config);
+  const trainingOpponent = resolveTrainingOpponent(config);
+  const trainingModeInfo =
+    TRAINING_MODES.find((m) => m.id === trainingMode) || TRAINING_MODES[0];
   const [moneyText, setMoneyText] = useState(bbAmount == null ? '' : String(bbAmount));
 
   useEffect(() => {
@@ -117,20 +129,65 @@ export function SetupPanel({
       </section>
 
       <section className="setup-section">
-        <div className="setup-label">筹码深度</div>
+        <div className="setup-label">起始筹码</div>
         <div className="pill-row">
-          {[50, 100, 200].map((d) => (
+          {STARTING_STACK_OPTIONS.map((d) => (
             <button
               key={d}
-              className={`pill ${config.stackDepth === d ? 'active' : ''}`}
-              onClick={() => set({ stackDepth: d })}
+              type="button"
+              className={`pill ${startingStack === d ? 'active' : ''}`}
+              onClick={() => set({ startingStack: d })}
             >
               {d}bb
             </button>
           ))}
         </div>
         <div className="setup-note">
-          {config.stackDepth === 50 ? '短筹码 · 方向更紧' : config.stackDepth === 100 ? '标准深度' : '深筹码 · 更谨慎'}
+          本轮带入 {startingStack}bb：每手结束筹码保留，输光或对手全部下桌本轮结束；随时可补码回起始深度。
+        </div>
+      </section>
+
+      <section className="setup-section setup-training-section">
+        <div className="setup-label">训练模式</div>
+        <div className="pill-row training-mode-row">
+          {TRAINING_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`pill ${trainingMode === m.id ? 'active' : ''}`}
+              onClick={() => set({ trainingMode: m.id })}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        {trainingMode === 'opponent' && (
+          <div className="training-opp-box">
+            <div className="setup-sublabel">专项对手</div>
+            <div className="pill-row">
+              {OPPONENT_IDS.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`pill training-opp-pill ${
+                    trainingOpponent === id ? 'active' : ''
+                  }`}
+                  onClick={() => set({ trainingOpponent: id })}
+                >
+                  {OPPONENTS[id].name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="setup-note">
+          {trainingModeInfo.note}
+          {trainingMode === 'opponent'
+            ? ` · 当前专项对手：${OPPONENTS[trainingOpponent]?.name || '跟注站'}`
+            : ''}
+        </div>
+        <div className="setup-note setup-note-soft">
+          本轮重点只作评估提示，不改发牌。
         </div>
       </section>
 
@@ -154,9 +211,11 @@ export function SetupPanel({
           ))}
         </div>
         <div className="setup-note">
-          {styleInfo
-            ? `VPIP ${styleInfo.vpip}% · 弃牌 ${styleInfo.fold}% · 加注 ${styleInfo.raise}% · CBet ${styleInfo.cbet}%`
-            : `其余 ${positions.length - 1} 个座位随机分配 5 类对手，每手重新混合`}
+          {trainingMode === 'opponent'
+            ? `对手专项已启用：整桌对手固定为「${OPPONENTS[trainingOpponent]?.name || '跟注站'}」，下方风格选择在本模式暂不生效。`
+            : styleInfo
+              ? `VPIP ${styleInfo.vpip}% · 弃牌 ${styleInfo.fold}% · 加注 ${styleInfo.raise}% · CBet ${styleInfo.cbet}%`
+              : `其余 ${positions.length - 1} 个座位随机分配 5 类对手，每手重新混合`}
         </div>
       </section>
 

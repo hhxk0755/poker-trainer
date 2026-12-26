@@ -1,5 +1,12 @@
 import { getPositions } from './reference.js';
 import { OPPONENT_IDS } from './opponents.js';
+import {
+  DEFAULT_STARTING_STACK,
+  STARTING_STACK_OPTIONS,
+  normalizeStartingStack,
+} from './chips.js';
+
+export { DEFAULT_STARTING_STACK, STARTING_STACK_OPTIONS, normalizeStartingStack };
 
 export const CONFIG_KEY = 'poker-trainer-config';
 
@@ -10,9 +17,61 @@ export const DEFAULT_CONFIG = Object.freeze({
   tableSize: 6,
 });
 
+export const DEFAULT_TRAINING_MODE = 'real';
+export const DEFAULT_TRAINING_OPPONENT = 'calling-station';
+
+export const TRAINING_MODES = Object.freeze([
+  Object.freeze({
+    id: 'real',
+    label: '真实局',
+    note: '随机（位置/牌型/对手/深度都随机），筹码逐手连续',
+  }),
+  Object.freeze({
+    id: 'preflop',
+    label: '翻前专项',
+    note: '所有牌都打，每次都发到翻前做决定的场景；打下去能看到翻牌',
+  }),
+  Object.freeze({
+    id: 'postflop',
+    label: '翻后专项',
+    note: '只发能走到翻牌的牌，翻前全部跟注，直接练翻后决策',
+  }),
+  Object.freeze({
+    id: 'opponent',
+    label: '对手专项',
+    note: '指定一种对手类型，整轮专门跟他打',
+  }),
+]);
+
+export const TRAINING_MODE_IDS = Object.freeze(TRAINING_MODES.map((m) => m.id));
+
 const STACK_DEPTHS = [50, 100, 200];
 const TABLE_SIZES = [6, 8];
 const OPPONENT_STYLES = ['mix', ...OPPONENT_IDS];
+
+export function normalizeTrainingMode(value) {
+  return TRAINING_MODE_IDS.includes(value) ? value : DEFAULT_TRAINING_MODE;
+}
+
+export function normalizeTrainingOpponent(value) {
+  return OPPONENT_IDS.includes(value) ? value : DEFAULT_TRAINING_OPPONENT;
+}
+
+export function resolveStartingStack(config) {
+  if (!config || typeof config !== 'object') return DEFAULT_STARTING_STACK;
+  if (config.startingStack === undefined) return DEFAULT_STARTING_STACK;
+  return normalizeStartingStack(config.startingStack);
+}
+
+export function resolveTrainingMode(config) {
+  if (!config || typeof config !== 'object') return DEFAULT_TRAINING_MODE;
+  return normalizeTrainingMode(config.trainingMode);
+}
+
+export function resolveTrainingOpponent(config) {
+  if (!config || typeof config !== 'object') return DEFAULT_TRAINING_OPPONENT;
+  return normalizeTrainingOpponent(config.trainingOpponent);
+}
 
 export function normalizeConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -30,7 +89,17 @@ export function normalizeConfig(raw) {
     src.heroSeat === 'random' || seats.includes(src.heroSeat)
       ? src.heroSeat
       : DEFAULT_CONFIG.heroSeat;
-  return { heroSeat, stackDepth, opponentStyle, tableSize };
+  const normalized = { heroSeat, stackDepth, opponentStyle, tableSize };
+  if (src.startingStack !== undefined) {
+    normalized.startingStack = normalizeStartingStack(src.startingStack);
+  }
+  if (src.trainingMode !== undefined) {
+    normalized.trainingMode = normalizeTrainingMode(src.trainingMode);
+  }
+  if (src.trainingOpponent !== undefined) {
+    normalized.trainingOpponent = normalizeTrainingOpponent(src.trainingOpponent);
+  }
+  return normalized;
 }
 
 export function loadConfig() {

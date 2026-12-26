@@ -207,7 +207,10 @@ export function buildFeedback(game, judgment = '') {
   const stackDepth = game.config.stackDepth;
   const tableSize = normalizeTableSize(game.config.tableSize);
   const tableAdj = getTableSizeAdjust(tableSize);
-  const oppPlayers = game.players.filter((p) => !p.isHero);
+  const activeOppPlayers = game.players.filter((p) => !p.isHero && !p.out);
+  const oppPlayers = activeOppPlayers.length
+    ? activeOppPlayers
+    : game.players.filter((p) => !p.isHero);
   const mainOpp = oppPlayers.reduce((a, b) => (b.committed > a.committed ? b : a), oppPlayers[0]);
   const oppParams =
     getOpponentParams(mainOpp.type, tableSize) || OPPONENT_DEFAULTS['calling-station'];

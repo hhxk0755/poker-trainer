@@ -7,6 +7,7 @@ import { getCounterCard } from '../game/reference.js';
 import { OPPONENTS } from '../game/opponents.js';
 import { buildHandReference } from '../game/equity.js';
 import { formatMoneyNote, withMoneyConversion } from '../game/money.js';
+import { getStackMentality } from '../game/chips.js';
 
 export function Table({ game, bubble, grade, bigMistake, onOpenReview, bbAmount }) {
   const pot = totalPot(game);
@@ -37,6 +38,8 @@ export function Table({ game, bubble, grade, bigMistake, onOpenReview, bbAmount 
     activePlayer && !activeIsHero ? getCounterCard(activePlayer.type) : null;
   const activeOppName =
     (activePlayer && (OPPONENTS[activePlayer.type]?.name || activeCounter?.name)) || '对手';
+  const activeMentality =
+    activePlayer && !activeIsHero ? getStackMentality(activePlayer.stack) : null;
 
   const handRef = useMemo(() => {
     if (!activePlayer || !activePlayer.isHero) return null;
@@ -191,6 +194,16 @@ export function Table({ game, bubble, grade, bigMistake, onOpenReview, bbAmount 
               )
             ) : activeCounter ? (
               <>
+                {activeMentality && (
+                  <div className={`table-popover-mentality ${activeMentality.id}`}>
+                    <span className="table-popover-mentality-title">
+                      筹码心态：{activeMentality.title}
+                    </span>
+                    <span className="table-popover-mentality-note">
+                      {activeMentality.note}
+                    </span>
+                  </div>
+                )}
                 <div
                   className="table-popover-mantra"
                   style={{ borderLeftColor: activeCounter.color }}
