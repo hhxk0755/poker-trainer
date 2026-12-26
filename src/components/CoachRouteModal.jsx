@@ -2,12 +2,26 @@ import { useMemo } from 'react';
 import { buildCoachRoute } from '../game/coach.js';
 import { buildHandDataSupport } from '../game/equity.js';
 import { EV_NOTE } from '../game/reference.js';
+import { PracticeEntry } from './PracticeEntry.jsx';
 
-export function CoachRouteModal({ game, onClose }) {
+export function CoachRouteModal({ game, onClose, feedback, onStartPractice }) {
   const route = useMemo(() => (game ? buildCoachRoute(game) : null), [game]);
   const data = useMemo(
     () => (game ? buildHandDataSupport(game, { iterations: 2000 }) : null),
     [game],
+  );
+  const practiceSource = useMemo(
+    () =>
+      route
+        ? {
+            position: route.position,
+            heroCards: route.hole,
+            stackDepth: route.stackDepth,
+            opponentType: route.opponentType,
+            tag: feedback?.tag ?? null,
+          }
+        : null,
+    [route, feedback],
   );
 
   if (!route) return null;
@@ -88,6 +102,12 @@ export function CoachRouteModal({ game, onClose }) {
         )}
 
         <div className="coach-foot-note">{EV_NOTE}</div>
+
+        <PracticeEntry
+          source={practiceSource}
+          title="针对训练"
+          onStartPractice={onStartPractice}
+        />
 
         <button type="button" className="btn btn-primary btn-block" onClick={onClose}>
           关闭

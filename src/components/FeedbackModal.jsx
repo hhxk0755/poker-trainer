@@ -3,6 +3,7 @@ import { POSITION_DIR_TEXT } from '../game/reference.js';
 import { buildReviewLayers } from '../game/review.js';
 import { buildPlainFeedback } from '../game/plain.js';
 import { ReviewLayers } from './ReviewLayers.jsx';
+import { PracticeEntry } from './PracticeEntry.jsx';
 
 const FB_MODE_KEY = 'poker-trainer-feedback-mode';
 
@@ -30,7 +31,15 @@ function fmtEv(value) {
   return `${sign}${Math.abs(value).toFixed(1)}`;
 }
 
-export function FeedbackModal({ feedback, judgment, record, onNext, onClose, onCoach }) {
+export function FeedbackModal({
+  feedback,
+  judgment,
+  record,
+  onNext,
+  onClose,
+  onCoach,
+  onStartPractice,
+}) {
   const fb = feedback;
   const [plainMode, setPlainMode] = useState(loadPlainMode);
   const togglePlainMode = () => {
@@ -40,6 +49,17 @@ export function FeedbackModal({ feedback, judgment, record, onNext, onClose, onC
   };
   const layers = useMemo(() => (record ? buildReviewLayers(record) : null), [record]);
   const plain = useMemo(() => buildPlainFeedback(fb), [fb]);
+  const practiceSource = useMemo(
+    () => ({
+      position: record?.position || fb.position || null,
+      heroCards: record?.heroCards || fb.heroCards || [],
+      stackDepth: record?.stackDepth ?? fb.stackDepth ?? 100,
+      opponentType:
+        record?.opponentType || fb.opponentType || fb.mainOpponent?.type || null,
+      tag: record?.tag ?? fb.tag ?? null,
+    }),
+    [fb, record],
+  );
   const adj = fb.tableSizeAdjust;
   const counter = fb.counterCard || fb.mainOpponent?.counterCard || null;
   const posDirLabel = POSITION_DIR_TEXT[fb.positionDir] || fb.positionDir;
@@ -204,6 +224,11 @@ export function FeedbackModal({ feedback, judgment, record, onNext, onClose, onC
             教练这手会怎么打
           </button>
         )}
+        <PracticeEntry
+          source={practiceSource}
+          title="针对训练"
+          onStartPractice={onStartPractice}
+        />
         <div className="fb-actions">
           <button className="btn btn-ghost" onClick={onClose}>
             关闭，看牌桌

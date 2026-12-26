@@ -24,6 +24,7 @@ export function ActionBar({
 
   if (game.phase === 'hand-over') {
     const practiceTarget = practice?.target || 10;
+    const focusText = practice ? practice.focus || practice.label || '综合场景' : '综合场景';
     return (
       <div className="action-bar">
         <div className="action-hint">
@@ -33,8 +34,8 @@ export function ActionBar({
         {practice && (
           <div className={`action-practice${practice.done ? ' done' : ''}`}>
             {practice.done
-              ? `✓ 目标达成：连续 ${practiceTarget} 手未再犯「${practice.focus}」`
-              : `🎯 目标练习：${practice.focus} · 连续 ${practice.streak || 0}/${practiceTarget} 手未再犯`}
+              ? `✓ 目标达成：连续 ${practiceTarget} 手未再犯「${focusText}」`
+              : `🎯 目标练习：${focusText} · 连续 ${practice.streak || 0}/${practiceTarget} 手未再犯`}
           </div>
         )}
         {onCoach && (

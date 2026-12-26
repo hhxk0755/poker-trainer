@@ -25,7 +25,8 @@ import {
   isEarlyPosition,
 } from './reference.js';
 import { fmtBb } from './engine.js';
-import { buildHandGrade } from './grade.js';
+import { buildBigMistakeBadge, buildHandGrade } from './grade.js';
+import { classifyStartingHand } from './practice.js';
 
 const STREET_CN = { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' };
 
@@ -531,10 +532,46 @@ export function buildFeedback(game, judgment = '') {
     ev,
   });
 
+  const heroCards = hero.hole ? hero.hole.slice(0, 2) : [];
+  const heroAction = (() => {
+    if (tag === 'bluff 失控') {
+      const lastAggr = [...hh].reverse().find((x) => x.type === 'bet' || x.type === 'raise');
+      if (lastAggr) return lastAggr.type;
+    }
+    if (tag === '跟注过多') {
+      const lastCall = [...hh].reverse().find((x) => x.type === 'call');
+      if (lastCall) return lastCall.type;
+    }
+    if (tag === '翻前放宽' || tag === '局选错') {
+      const preAggr = hh.find(
+        (x) => x.street === 'preflop' && (x.type === 'raise' || x.type === 'bet'),
+      );
+      if (preAggr) return preAggr.type;
+    }
+    if (key) return key.type;
+    return hh[0]?.type || null;
+  })();
+  const bigMistake = buildBigMistakeBadge({
+    ...grade,
+    position: pos,
+    heroCards,
+    heroAction,
+    tag,
+    direction,
+    reason,
+  });
+
   return {
     direction,
     directionLine,
     reason,
+    position: pos,
+    heroCards,
+    stackDepth,
+    heroAction,
+    opponentType: mainOpp.type,
+    handType: classifyStartingHand(heroCards)?.key || null,
+    bigMistake,
     freq,
     freqLabel,
     freqLine,

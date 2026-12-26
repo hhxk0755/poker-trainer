@@ -6,6 +6,7 @@ export function PracticeBar({ practice, plan, onExit, onNextFocus }) {
   const streak = Math.min(practice.done ? target : practice.streak || 0, target);
   const pct = target > 0 ? Math.min(100, Math.round((streak / target) * 100)) : 0;
   const done = !!practice.done;
+  const focusText = practice.focus || practice.label || plan?.label || '综合场景';
 
   return (
     <div
@@ -16,7 +17,7 @@ export function PracticeBar({ practice, plan, onExit, onNextFocus }) {
     >
       <div className="practice-main">
         <span className="practice-title">{done ? '✓ 目标达成' : '🎯 目标练习'}</span>
-        <span className="practice-focus">{practice.focus}</span>
+        <span className="practice-focus">{focusText}</span>
         <span className="practice-count">
           {done ? `连续 ${target} 手未再犯` : `连续 ${streak}/${target} 手未再犯`}
         </span>

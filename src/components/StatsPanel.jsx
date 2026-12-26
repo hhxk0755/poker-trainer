@@ -276,7 +276,11 @@ export function StatsPanel({ onBack, onStartPractice }) {
       )}
 
       {status === 'ready' && tab === 'mistakes' && (
-        <MistakeBook hands={hands} onToggleCorrected={onToggleCorrected} />
+        <MistakeBook
+          hands={hands}
+          onToggleCorrected={onToggleCorrected}
+          onStartPractice={onStartPractice}
+        />
       )}
 
       {status === 'ready' && tab === 'rounds' && (

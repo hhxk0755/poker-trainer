@@ -2315,3 +2315,326 @@ assert.equal(
 
   console.log('OK goal practice mode checks');
 }
+
+{
+  const gradeMod = await import('../src/game/grade.js');
+  const practiceMod = await import('../src/game/practice.js');
+  const engineMod = await import('../src/game/engine.js');
+  const feedbackMod = await import('../src/game/feedback.js');
+  const fsMod = await import('node:fs');
+
+  /* ---------- A1/A2 大错徽章 ---------- */
+
+  const {
+    HAND_GRADE_BIG_LOSS,
+    buildBigMistakeBadge,
+    isBigMistake,
+    buildBigMistakeOneLiner,
+  } = gradeMod;
+  assert.equal(HAND_GRADE_BIG_LOSS, -3, 'big mistake threshold is -3bb');
+  assert.equal(isBigMistake({ estimate: -2.9 }), false, '-2.9bb is not a big mistake');
+  assert.equal(buildBigMistakeBadge({ estimate: -2.9 }), null);
+  assert.equal(isBigMistake({ ev: { estimate: -3 } }), true, '-3bb is a big mistake');
+  assert.equal(isBigMistake({ ev: { estimate: -8.2 } }), true);
+
+  const fakeBadge = buildBigMistakeBadge({
+    estimate: -8.2,
+    position: 'UTG',
+    heroCards: ['7s', '2h'],
+    heroAction: 'raise',
+    tag: '翻前放宽',
+  });
+  assert.ok(fakeBadge && fakeBadge.isBig);
+  assert.equal(fakeBadge.text, '✗ -8.2bb 差');
+  assert.equal(fakeBadge.badgeText, '✗ -8.2bb 差');
+  assert.ok(fakeBadge.oneLiner.includes('UTG'));
+  assert.ok(fakeBadge.oneLiner.includes('7♠2♥'));
+  assert.ok(fakeBadge.oneLiner.includes('加注'));
+  assert.ok(fakeBadge.oneLiner.includes('该弃牌'));
+
+  const dirLine = buildBigMistakeOneLiner({
+    position: 'CO',
+    heroCards: ['As', 'Kh'],
+    heroAction: 'call',
+    direction: '更紧',
+  });
+  assert.ok(dirLine.includes('CO') && dirLine.includes('跟注') && dirLine.includes('该收着点'));
+
+  const badGame = engineMod.createHand({
+    heroSeat: 'UTG',
+    stackDepth: 100,
+    opponentStyle: 'tight-weak',
+    tableSize: 6,
+  });
+  badGame.phase = 'hand-over';
+  badGame.handOverReason = 'fold';
+  badGame.potFinal = 30;
+  badGame.winners = [{ seat: badGame.heroSeat, position: 'UTG', amount: 30 }];
+  badGame.players[badGame.heroSeat].hole = ['7s', '2h'];
+  badGame.players[badGame.heroSeat].committed = 2.5;
+  badGame.heroHistory = [
+    {
+      street: 'preflop',
+      type: 'raise',
+      amount: 2.5,
+      toCall: 1,
+      potBefore: 1.5,
+      strength: 20,
+      facingBet: true,
+      facingRaise: false,
+    },
+  ];
+  const badFb = feedbackMod.buildFeedback(badGame, '');
+  assert.equal(badFb.tag, '翻前放宽');
+  assert.equal(badFb.position, 'UTG');
+  assert.equal(badFb.heroAction, 'raise');
+  assert.equal(badFb.heroCards.length, 2);
+  assert.equal(badFb.opponentType, 'tight-weak');
+  assert.equal(badFb.handType, '72o');
+  assert.equal(badFb.stackDepth, 100);
+  assert.ok(badFb.ev.estimate <= HAND_GRADE_BIG_LOSS);
+  assert.equal(badFb.grade.level, 'bad');
+  assert.ok(badFb.bigMistake && badFb.bigMistake.isBig);
+  assert.ok(badFb.bigMistake.text.includes('✗'));
+  assert.ok(badFb.bigMistake.text.includes('差'));
+  assert.ok(badFb.bigMistake.evText.endsWith('bb'));
+  assert.ok(badFb.bigMistake.oneLiner.includes('UTG'));
+  assert.ok(badFb.bigMistake.oneLiner.includes('加注'));
+  assert.ok(badFb.bigMistake.oneLiner.includes('该弃牌'));
+
+  /* ---------- B3 牌型分类 / 维度目标 / 过滤发牌 ---------- */
+
+  const {
+    classifyStartingHand,
+    matchesHandType,
+    normalizeHandTypeFilter,
+    buildPracticeTarget,
+    getPracticePlan,
+    createPracticeState,
+    updatePracticeProgress,
+    PRACTICE_TARGET_STREAK,
+  } = practiceMod;
+
+  const akOff = classifyStartingHand(['As', 'Kh']);
+  assert.equal(akOff.key, 'AKo');
+  assert.ok(akOff.tags.includes('broadway'));
+  assert.ok(akOff.tags.includes('offsuit'));
+  assert.ok(akOff.tags.includes('strong'));
+  assert.equal(classifyStartingHand(['As', 'Ks']).key, 'AKs');
+  assert.ok(classifyStartingHand(['As', 'Ks']).tags.includes('suited'));
+  const trashHand = classifyStartingHand(['7s', '2h']);
+  assert.equal(trashHand.key, '72o');
+  assert.ok(trashHand.tags.includes('weak'));
+  const qqHand = classifyStartingHand(['Qh', 'Qd']);
+  assert.equal(qqHand.key, 'QQ');
+  assert.ok(qqHand.tags.includes('pair'));
+  assert.equal(classifyStartingHand(['As']), null);
+
+  assert.equal(matchesHandType(['7s', '2h'], '弱牌'), true);
+  assert.equal(matchesHandType(['As', 'Kh'], '弱牌'), false);
+  assert.equal(matchesHandType(['As', 'Kh'], '对子'), false);
+  assert.equal(matchesHandType(['Qh', 'Qd'], '对子'), true);
+  assert.equal(matchesHandType(['As', 'Kh'], 'AK'), true);
+  assert.equal(matchesHandType(['As', 'Kh'], 'AKo'), true);
+  assert.equal(matchesHandType(['As', 'Kh'], 'aks'), false);
+  assert.equal(matchesHandType(['As', 'Ks'], 'aks'), true);
+  assert.deepEqual(normalizeHandTypeFilter('对子'), ['pair']);
+  assert.deepEqual(normalizeHandTypeFilter('10Js'), ['JTs']);
+
+  const sampleSource = {
+    position: 'UTG',
+    heroCards: ['7s', '2h'],
+    stackDepth: 50,
+    opponentType: 'fish',
+    tag: '翻前放宽',
+  };
+  const tHand = buildPracticeTarget(sampleSource, 'hand');
+  assert.deepEqual(tHand.positions, ['UTG']);
+  assert.equal(tHand.handType, '72o');
+  assert.deepEqual(tHand.handTypes, ['72o']);
+  assert.equal(tHand.opponentType, null);
+  assert.equal(tHand.stackDepth, 50);
+  assert.equal(tHand.focus, '翻前放宽');
+
+  const tOpp = buildPracticeTarget(sampleSource, 'opponent', { stackDepth: 200 });
+  assert.equal(tOpp.positions, null);
+  assert.equal(tOpp.handType, null);
+  assert.equal(tOpp.opponentType, 'fish');
+  assert.equal(tOpp.stackDepth, 200);
+
+  const tBoth = buildPracticeTarget(sampleSource, 'both', { stackDepth: 100 });
+  assert.deepEqual(tBoth.positions, ['UTG']);
+  assert.equal(tBoth.handType, '72o');
+  assert.equal(tBoth.opponentType, 'fish');
+  assert.equal(tBoth.stackDepth, 100);
+  assert.equal(buildPracticeTarget(sampleSource, 'both').stackDepth, 50);
+  assert.equal(
+    buildPracticeTarget({ ...sampleSource, stackDepth: 75 }, 'hand').stackDepth,
+    100,
+    'unsupported depth falls back to 100bb',
+  );
+
+  const planHand = getPracticePlan(tHand.focus, 6, tHand);
+  assert.deepEqual(planHand.positions, ['UTG']);
+  assert.deepEqual(planHand.handTypes, ['72o']);
+  assert.equal(planHand.handType, '72o');
+  assert.equal(planHand.configPatch.opponentStyle, undefined);
+  assert.equal(planHand.configPatch.stackDepth, 50);
+  assert.equal(planHand.opponentType, null);
+  assert.equal(planHand.stackDepth, 50);
+  assert.ok(planHand.hint.includes('只发指定场景的牌'));
+
+  const planOpp = getPracticePlan(tOpp.focus, 6, tOpp);
+  assert.deepEqual(planOpp.positions, getPositions(6));
+  assert.equal(planOpp.handTypes, null);
+  assert.equal(planOpp.configPatch.opponentStyle, 'fish');
+  assert.equal(planOpp.configPatch.stackDepth, 200);
+  assert.equal(planOpp.opponentType, 'fish');
+
+  const planBoth = getPracticePlan(tBoth.focus, 6, tBoth);
+  assert.deepEqual(planBoth.positions, ['UTG']);
+  assert.deepEqual(planBoth.handTypes, ['72o']);
+  assert.equal(planBoth.configPatch.opponentStyle, 'fish');
+  assert.equal(planBoth.configPatch.stackDepth, 100);
+
+  const createPracticeHand = engineMod.createHand;
+  for (let i = 0; i < 12; i++) {
+    const s = createPracticeHand({
+      tableSize: 6,
+      heroSeat: 'random',
+      ...tHand,
+    });
+    assert.equal(s.config.heroSeat, 'UTG');
+    assert.equal(s.config.stackDepth, 50);
+    assert.equal(s.config.opponentStyle, 'mix');
+    const heroP = s.players[s.heroSeat];
+    assert.equal(classifyStartingHand(heroP.hole).key, '72o');
+    assert.ok(matchesHandType(heroP.hole, ['72o']));
+    const allCards = [...s.players.flatMap((p) => p.hole), ...s.board, ...s.deck];
+    assert.equal(allCards.length, 52);
+    assert.equal(new Set(allCards).size, 52, 'filtered deal keeps 52 unique cards');
+  }
+
+  for (let i = 0; i < 8; i++) {
+    const s = createPracticeHand({
+      tableSize: 6,
+      heroSeat: 'random',
+      ...tOpp,
+    });
+    assert.equal(s.config.stackDepth, 200);
+    assert.equal(s.config.opponentStyle, 'fish');
+    assert.ok(getPositions(6).includes(s.config.heroSeat));
+    assert.ok(
+      s.players.filter((p) => !p.isHero).every((p) => p.type === 'fish'),
+      'opponent mode deals only target opponent type',
+    );
+    const allCards = [...s.players.flatMap((p) => p.hole), ...s.board, ...s.deck];
+    assert.equal(new Set(allCards).size, 52);
+  }
+
+  const sBoth = createPracticeHand({
+    tableSize: 6,
+    heroSeat: 'random',
+    ...tBoth,
+  });
+  assert.equal(sBoth.config.heroSeat, 'UTG');
+  assert.equal(sBoth.config.stackDepth, 100);
+  assert.equal(sBoth.config.opponentStyle, 'fish');
+  assert.equal(classifyStartingHand(sBoth.players[sBoth.heroSeat].hole).key, '72o');
+  assert.ok(sBoth.players.filter((p) => !p.isHero).every((p) => p.type === 'fish'));
+
+  for (let i = 0; i < 5; i++) {
+    const s = createPracticeHand({ handType: 'AA', tableSize: 6 });
+    const heroP = s.players[s.heroSeat];
+    assert.equal(classifyStartingHand(heroP.hole).key, 'AA');
+    const allCards = [...s.players.flatMap((p) => p.hole), ...s.board, ...s.deck];
+    assert.equal(new Set(allCards).size, 52);
+  }
+
+  const sDepth = createPracticeHand({ depth: 50, tableSize: 6, heroSeat: 'UTG' });
+  assert.equal(sDepth.config.stackDepth, 50);
+  assert.equal(sDepth.players[sDepth.heroSeat].stack, 50);
+
+  /* ---------- B4 纯练达标 / 维度保持 ---------- */
+
+  const specState = createPracticeState(
+    { ...tBoth, label: tBoth.label, hint: tBoth.hint },
+    PRACTICE_TARGET_STREAK,
+  );
+  assert.equal(specState.focus, '翻前放宽');
+  assert.deepEqual(specState.dimensions.positions, ['UTG']);
+  assert.deepEqual(specState.dimensions.handTypes, ['72o']);
+  assert.equal(specState.dimensions.opponentType, 'fish');
+  assert.equal(specState.dimensions.stackDepth, 100);
+  assert.ok(specState.label);
+
+  const resetState = updatePracticeProgress(specState, '翻前放宽');
+  assert.equal(resetState.streak, 0);
+  assert.equal(resetState.misses, 1);
+  assert.deepEqual(resetState.dimensions.positions, ['UTG']);
+
+  let doneState = specState;
+  for (let i = 0; i < PRACTICE_TARGET_STREAK; i++) {
+    doneState = updatePracticeProgress(doneState, '跟注过多');
+  }
+  assert.equal(doneState.streak, 10);
+  assert.equal(doneState.done, true);
+  assert.equal(doneState.dimensions.opponentType, 'fish');
+  assert.equal(updatePracticeProgress(doneState, '翻前放宽').done, true);
+
+  const oppState = createPracticeState({ ...tOpp, focus: null }, PRACTICE_TARGET_STREAK);
+  assert.equal(oppState.focus, null);
+  assert.equal(oppState.dimensions.opponentType, 'fish');
+  assert.equal(updatePracticeProgress(oppState, null).streak, 1);
+  assert.equal(updatePracticeProgress(oppState, '跟注过多').misses, 1);
+
+  /* ---------- A/B 组件接线检查 ---------- */
+
+  const readSrc = (rel) => fsMod.readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+  const practiceEntrySrc = readSrc('../src/components/PracticeEntry.jsx');
+  assert.ok(practiceEntrySrc.includes('针对这类牌练'));
+  assert.ok(practiceEntrySrc.includes('针对这个对手练'));
+  assert.ok(practiceEntrySrc.includes('两个一起练'));
+  assert.ok(practiceEntrySrc.includes('PRACTICE_DEPTHS'));
+  assert.ok(practiceEntrySrc.includes('buildPracticeTarget'));
+
+  const feedbackModalSrc = readSrc('../src/components/FeedbackModal.jsx');
+  assert.ok(feedbackModalSrc.includes('PracticeEntry'));
+  assert.ok(feedbackModalSrc.includes('针对训练'));
+  assert.ok(feedbackModalSrc.includes('onStartPractice'));
+
+  const coachRouteModalSrc = readSrc('../src/components/CoachRouteModal.jsx');
+  assert.ok(coachRouteModalSrc.includes('PracticeEntry'));
+  assert.ok(coachRouteModalSrc.includes('针对训练'));
+  assert.ok(coachRouteModalSrc.includes('onStartPractice'));
+
+  const mistakeBookSrc = readSrc('../src/components/MistakeBook.jsx');
+  assert.ok(mistakeBookSrc.includes('PracticeEntry'));
+  assert.ok(mistakeBookSrc.includes('针对这手练'));
+  assert.ok(mistakeBookSrc.includes('onStartPractice'));
+
+  const statsPanelSrc = readSrc('../src/components/StatsPanel.jsx');
+  assert.ok(statsPanelSrc.includes('onStartPractice={onStartPractice}'));
+  assert.ok(statsPanelSrc.includes('MistakeBook'));
+
+  const tableSrc2 = readSrc('../src/components/Table.jsx');
+  assert.ok(tableSrc2.includes('big-mistake-badge'));
+  assert.ok(tableSrc2.includes('onOpenReview'));
+  assert.ok(tableSrc2.includes('bigMistake'));
+  assert.ok(tableSrc2.includes('hand-grade'));
+
+  const appSrc2 = readSrc('../src/App.jsx');
+  assert.ok(appSrc2.includes('buildBigMistakeBadge'));
+  assert.ok(appSrc2.includes('bigMistake'));
+  assert.ok(appSrc2.includes('onStartPractice'));
+  assert.ok(appSrc2.includes('PracticeBar') && appSrc2.includes('CoachRouteModal'));
+
+  const cssSrc = readSrc('../src/styles.css');
+  assert.ok(cssSrc.includes('.big-mistake-badge'));
+  assert.ok(cssSrc.includes('.practice-entry'));
+  assert.ok(cssSrc.includes('.practice-depth-btn'));
+  assert.ok(cssSrc.includes('.mb-practice-btn'));
+
+  console.log('OK instant big-mistake badge + review-to-practice loop checks');
+}

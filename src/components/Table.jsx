@@ -3,7 +3,7 @@ import { Seat } from './Seat.jsx';
 import { fmtBb, totalPot } from '../game/engine.js';
 import { summarizeResult } from '../game/feedback.js';
 
-export function Table({ game, bubble, grade }) {
+export function Table({ game, bubble, grade, bigMistake, onOpenReview }) {
   const pot = totalPot(game);
   const n = game.players.length;
   const slots = Array.from({ length: n }, (_, i) => i);
@@ -33,6 +33,21 @@ export function Table({ game, bubble, grade }) {
           </div>
           <div className="hand-grade-hint">{grade.hint}</div>
         </div>
+      )}
+      {game.phase === 'hand-over' && bigMistake && (
+        <button
+          type="button"
+          className="big-mistake-badge"
+          onClick={onOpenReview}
+          title={`${bigMistake.text}${bigMistake.oneLiner ? ` · ${bigMistake.oneLiner}` : ''} · 点击查看这手复盘`}
+          aria-label={`大错 ${bigMistake.evText}：${bigMistake.oneLiner}。点击查看这手复盘`}
+        >
+          <span className="big-mistake-head">
+            <span className="big-mistake-main">{bigMistake.text}</span>
+            <span className="big-mistake-cta">复盘 →</span>
+          </span>
+          {bigMistake.oneLiner && <span className="big-mistake-line">{bigMistake.oneLiner}</span>}
+        </button>
       )}
       <div className="board-area">
         <div className="pot-label">

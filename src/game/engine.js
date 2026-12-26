@@ -1,7 +1,7 @@
 import { makeDeck, shuffle, cardLabel, RANK_VAL } from './cards.js';
 import { evalBest, compareEval, handName, handStrength } from './evaluator.js';
 import { OPPONENT_IDS } from './opponents.js';
-import { getPracticePlan, pickPracticeSeat } from './practice.js';
+import { getPracticePlan, matchesHandType, normalizeHandTypeFilter, normalizeOpponentType, normalizePracticeDepth } from './practice.js';
 import {
   BET_SIZING,
   OPPONENT_DEFAULTS,
@@ -102,24 +102,108 @@ export function totalPot(state) {
   return round2(state.players.reduce((a, p) => a + p.committed, 0));
 }
 
+const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj || {}, key);
+
+function pickMatchingHole(deck, handTypes, rng = Math.random) {
+  const filters = normalizeHandTypeFilter(handTypes);
+  if (!filters || !filters.length) return null;
+  const matches = [];
+  for (let i = 0; i < deck.length; i++) {
+    for (let j = i + 1; j < deck.length; j++) {
+      if (matchesHandType([deck[i], deck[j]], filters)) {
+        matches.push([deck[i], deck[j]]);
+      }
+    }
+  }
+  if (!matches.length) return null;
+  const idx = Math.min(matches.length - 1, Math.max(0, Math.floor(rng() * matches.length)));
+  return matches[idx].slice();
+}
+
+function removeFromDeck(deck, cards) {
+  for (const card of cards) {
+    const idx = deck.indexOf(card);
+    if (idx >= 0) deck.splice(idx, 1);
+  }
+}
+
 export function createHand({
   heroSeat = 'random',
   stackDepth,
   opponentStyle,
   tableSize = 6,
   focus = null,
+  practice = null,
+  positions = undefined,
+  position = undefined,
+  handType = undefined,
+  handTypes = undefined,
+  handClass = undefined,
+  handFilter = undefined,
+  opponentType = undefined,
+  depth = undefined,
 } = {}) {
   const size = normalizeTableSize(tableSize);
-  const plan = focus ? getPracticePlan(focus, size) : null;
-  const depth = stackDepth !== undefined ? stackDepth : plan?.configPatch?.stackDepth ?? 100;
-  const style = opponentStyle !== undefined ? opponentStyle : plan?.configPatch?.opponentStyle ?? 'mix';
+  const direct = {};
+  if (positions !== undefined) direct.positions = positions;
+  if (position !== undefined) direct.position = position;
+  if (handType !== undefined) direct.handType = handType;
+  if (handTypes !== undefined) direct.handTypes = handTypes;
+  if (handClass !== undefined) direct.handClass = handClass;
+  if (handFilter !== undefined) direct.handFilter = handFilter;
+  if (opponentType !== undefined) direct.opponentType = opponentType;
+  if (depth !== undefined) direct.stackDepth = depth;
+  const hasDirect = Object.keys(direct).length > 0;
+  const focusIsSpec = focus && typeof focus === 'object' && !Array.isArray(focus);
+  const focusSpec = focusIsSpec ? { ...focus } : null;
+  const optsBase = practice && typeof practice === 'object' ? { ...practice } : null;
+  const opts =
+    optsBase || focusSpec || hasDirect
+      ? { ...(focusSpec || {}), ...(optsBase || {}), ...direct }
+      : null;
+  const focusArg = focusIsSpec ? focus.focus ?? focus.focusTag ?? null : focus ?? null;
+  const effectiveFocus = opts && hasOwn(opts, 'focus') ? opts.focus ?? null : focusArg;
+  const plan = effectiveFocus || opts ? getPracticePlan(effectiveFocus, size, opts || {}) : null;
+
+  let resolvedDepth;
+  const optHasDepth = opts && (hasOwn(opts, 'stackDepth') || hasOwn(opts, 'depth'));
+  if (optHasDepth) {
+    const raw = hasOwn(opts, 'stackDepth') ? opts.stackDepth : opts.depth;
+    const parsed = normalizePracticeDepth(raw);
+    if (parsed != null) resolvedDepth = parsed;
+  }
+  if (resolvedDepth === undefined) {
+    if (stackDepth !== undefined && stackDepth !== null) resolvedDepth = stackDepth;
+    else if (plan?.configPatch?.stackDepth != null) resolvedDepth = plan.configPatch.stackDepth;
+    else resolvedDepth = 100;
+  }
+  const depthValue = resolvedDepth;
+
+  let style;
+  const optHasOpp = opts && (hasOwn(opts, 'opponentType') || hasOwn(opts, 'opponentStyle'));
+  if (optHasOpp) {
+    const raw = hasOwn(opts, 'opponentType') ? opts.opponentType : opts.opponentStyle;
+    style = normalizeOpponentType(raw) || 'mix';
+  } else if (opponentStyle !== undefined && opponentStyle !== null) {
+    style = opponentStyle;
+  } else if (plan?.configPatch?.opponentStyle) {
+    style = plan.configPatch.opponentStyle;
+  } else {
+    style = 'mix';
+  }
+  if (style !== 'mix' && !OPPONENT_DEFAULTS[style]) style = 'mix';
+
   const seats = getPositions(size);
   let heroIndex;
+  const positionPool = plan && plan.positions && plan.positions.length ? plan.positions : seats;
   if (plan) {
     const wanted =
-      heroSeat !== 'random' && seats.includes(heroSeat) && plan.positions.includes(heroSeat)
+      heroSeat !== 'random' &&
+      heroSeat != null &&
+      seats.includes(heroSeat) &&
+      positionPool.includes(heroSeat)
         ? heroSeat
-        : pickPracticeSeat(focus, size);
+        : positionPool[Math.floor(Math.random() * positionPool.length)];
     heroIndex = seats.indexOf(wanted);
     if (heroIndex < 0) heroIndex = Math.floor(Math.random() * seats.length);
   } else {
@@ -149,7 +233,7 @@ export function createHand({
       position,
       isHero,
       type,
-      stack: depth,
+      stack: depthValue,
       hole: [],
       folded: false,
       allIn: false,
@@ -163,8 +247,25 @@ export function createHand({
   });
 
   const deck = shuffle(makeDeck());
-  for (const p of players) {
-    p.hole = [deck.pop(), deck.pop()];
+  const handFilters = plan?.handTypes || null;
+  if (handFilters && handFilters.length) {
+    const heroPair = pickMatchingHole(deck, handFilters);
+    if (heroPair) {
+      removeFromDeck(deck, heroPair);
+      players[heroIndex].hole = heroPair;
+      for (const p of players) {
+        if (p.isHero) continue;
+        p.hole = [deck.pop(), deck.pop()];
+      }
+    } else {
+      for (const p of players) {
+        p.hole = [deck.pop(), deck.pop()];
+      }
+    }
+  } else {
+    for (const p of players) {
+      p.hole = [deck.pop(), deck.pop()];
+    }
   }
 
   const postBlind = (p, amt) => {
@@ -178,7 +279,7 @@ export function createHand({
 
   return {
     handId: makeId(),
-    config: { heroSeat: seats[heroIndex], stackDepth: depth, opponentStyle: style, tableSize: size },
+    config: { heroSeat: seats[heroIndex], stackDepth: depthValue, opponentStyle: style, tableSize: size },
     heroSeat: heroIndex,
     players,
     deck,
@@ -193,7 +294,7 @@ export function createHand({
     showdown: [],
     potFinal: 0,
     log: [
-      { street: 'preflop', kind: 'info', text: `发牌：Hero 在 ${seats[heroIndex]}，${depth}bb 深度（${size}-max）` },
+      { street: 'preflop', kind: 'info', text: `发牌：Hero 在 ${seats[heroIndex]}，${depthValue}bb 深度（${size}-max）` },
       { street: 'preflop', kind: 'blind', text: 'SB 投入 0.5bb，BB 投入 1bb' },
     ],
     heroHistory: [],

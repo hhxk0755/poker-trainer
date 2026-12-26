@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Card } from './Card.jsx';
 import { ReviewLayers } from './ReviewLayers.jsx';
+import { PracticeEntry } from './PracticeEntry.jsx';
 import { OPPONENT_DEFAULTS } from '../game/reference.js';
 import { buildReviewLayers } from '../game/review.js';
+import { PRACTICE_DEPTHS, buildPracticeTarget } from '../game/practice.js';
 import { NO_TAG } from '../storage/stats.js';
 import {
   MISTAKE_SORT_OPTIONS,
@@ -36,7 +38,7 @@ function opponentLabel(type) {
   return OPPONENT_DEFAULTS[type]?.name || type;
 }
 
-function MistakeRow({ hand, onOpen, onToggleCorrected, selected }) {
+function MistakeRow({ hand, onOpen, onToggleCorrected, selected, onPractice }) {
   const cards = Array.isArray(hand.heroCards) ? hand.heroCards : [];
   const corrected = isCorrected(hand);
   const tag = hand.tag || NO_TAG;
@@ -78,23 +80,38 @@ function MistakeRow({ hand, onOpen, onToggleCorrected, selected }) {
           </div>
         </div>
       </div>
-      <button
-        type="button"
-        className={`mb-correct-btn ${corrected ? 'done' : ''}`}
-        aria-pressed={corrected}
-        title={corrected ? '点击取消已纠正' : '标记为已纠正'}
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggleCorrected(hand.id, !corrected);
-        }}
-      >
-        {corrected ? '已纠正 ✓' : '已纠正'}
-      </button>
+      <div className="mb-row-actions">
+        {onPractice && (
+          <button
+            type="button"
+            className="mb-practice-btn"
+            title="按这手的位置 / 牌型 / 对手 / 深度针对练习"
+            onClick={(e) => {
+              e.stopPropagation();
+              onPractice(hand);
+            }}
+          >
+            针对这手练
+          </button>
+        )}
+        <button
+          type="button"
+          className={`mb-correct-btn ${corrected ? 'done' : ''}`}
+          aria-pressed={corrected}
+          title={corrected ? '点击取消已纠正' : '标记为已纠正'}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleCorrected(hand.id, !corrected);
+          }}
+        >
+          {corrected ? '已纠正 ✓' : '已纠正'}
+        </button>
+      </div>
     </div>
   );
 }
 
-function MistakeReviewCard({ hand, onClose, onToggleCorrected }) {
+function MistakeReviewCard({ hand, onClose, onToggleCorrected, onStartPractice }) {
   const corrected = isCorrected(hand);
   const cards = Array.isArray(hand.heroCards) ? hand.heroCards : [];
   const layers = buildReviewLayers(hand);
@@ -131,6 +148,13 @@ function MistakeReviewCard({ hand, onClose, onToggleCorrected }) {
           </div>
         )}
 
+        <PracticeEntry
+          source={hand}
+          title="针对这手练"
+          note="选牌型 / 对手 / 两个一起 · 只发对应场景的牌"
+          onStartPractice={onStartPractice}
+        />
+
         <div className="fb-actions">
           <button className="btn btn-ghost" onClick={onClose}>
             关闭
@@ -148,12 +172,18 @@ function MistakeReviewCard({ hand, onClose, onToggleCorrected }) {
   );
 }
 
-export function MistakeBook({ hands = [], onToggleCorrected }) {
+export function MistakeBook({ hands = [], onToggleCorrected, onStartPractice }) {
   const [sort, setSort] = useState('loss');
   const [onlyUncorrected, setOnlyUncorrected] = useState(false);
   const [expandedTag, setExpandedTag] = useState(null);
   const [showCorrected, setShowCorrected] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
+
+  const startForHand = (hand) => {
+    if (!onStartPractice || !hand) return;
+    const depth = PRACTICE_DEPTHS.includes(hand.stackDepth) ? hand.stackDepth : 100;
+    onStartPractice(buildPracticeTarget(hand, 'both', { stackDepth: depth }));
+  };
 
   const allMistakes = useMemo(() => getMistakeHands(hands), [hands]);
   const scoped = useMemo(() => getMistakeHands(hands, { onlyUncorrected }), [hands, onlyUncorrected]);
@@ -261,6 +291,7 @@ export function MistakeBook({ hands = [], onToggleCorrected }) {
                           selected={selectedId === hand.id}
                           onOpen={() => setSelectedId(hand.id)}
                           onToggleCorrected={onToggleCorrected}
+                          onPractice={onStartPractice ? startForHand : undefined}
                         />
                       ))}
                     </div>
@@ -288,6 +319,7 @@ export function MistakeBook({ hands = [], onToggleCorrected }) {
                 selected={selectedId === hand.id}
                 onOpen={() => setSelectedId(hand.id)}
                 onToggleCorrected={onToggleCorrected}
+                onPractice={onStartPractice ? startForHand : undefined}
               />
             ))}
           </div>
@@ -318,6 +350,7 @@ export function MistakeBook({ hands = [], onToggleCorrected }) {
                     selected={selectedId === hand.id}
                     onOpen={() => setSelectedId(hand.id)}
                     onToggleCorrected={onToggleCorrected}
+                    onPractice={onStartPractice ? startForHand : undefined}
                   />
                 ))}
               </div>
@@ -331,6 +364,7 @@ export function MistakeBook({ hands = [], onToggleCorrected }) {
           hand={selected}
           onClose={() => setSelectedId(null)}
           onToggleCorrected={onToggleCorrected}
+          onStartPractice={onStartPractice}
         />
       )}
     </div>

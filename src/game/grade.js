@@ -1,3 +1,5 @@
+import { cardLabel } from './cards.js';
+
 export const HAND_GRADE_LEVELS = {
   GOOD: 'good',
   WARN: 'warn',
@@ -11,6 +13,86 @@ export const HAND_GRADE_META = {
 };
 
 export const HAND_GRADE_SMALL_LOSS = -1.5;
+export const HAND_GRADE_BIG_LOSS = -3;
+
+const BIG_MISTAKE_FIX = {
+  翻前放宽: '该弃牌',
+  跟注过多: '该少跟',
+  'bluff 失控': '该少诈唬',
+  深筹码乱打: '该收着点',
+  局选错: '该只拿强牌打',
+};
+
+const ACTION_WORDS = {
+  fold: '弃牌',
+  check: '过牌',
+  call: '跟注',
+  bet: '下注',
+  raise: '加注',
+};
+
+export function getFeedbackEvEstimate(feedback) {
+  if (!feedback) return null;
+  if (typeof feedback === 'number' && Number.isFinite(feedback)) return feedback;
+  if (typeof feedback.estimate === 'number' && Number.isFinite(feedback.estimate)) {
+    return feedback.estimate;
+  }
+  const ev = feedback.ev;
+  if (ev && typeof ev.estimate === 'number' && Number.isFinite(ev.estimate)) return ev.estimate;
+  return null;
+}
+
+export function isBigMistake(feedback) {
+  const estimate = getFeedbackEvEstimate(feedback);
+  return estimate != null && estimate <= HAND_GRADE_BIG_LOSS;
+}
+
+export function buildBigMistakeOneLiner(feedback) {
+  const fb = feedback || {};
+  const position = fb.position || '';
+  const cards = Array.isArray(fb.heroCards)
+    ? fb.heroCards
+    : Array.isArray(fb.hole)
+      ? fb.hole
+      : [];
+  const cardText = cards.slice(0, 2).map((c) => cardLabel(c)).join('');
+  const action = ACTION_WORDS[fb.heroAction || fb.action] || '';
+  const direction = fb.direction || '';
+  const fix =
+    BIG_MISTAKE_FIX[fb.tag] ||
+    (direction === '更紧'
+      ? '该收着点'
+      : direction === '更宽'
+        ? '该放开点'
+        : '该按标准打');
+  const parts = [];
+  if (position) parts.push(position);
+  if (action) parts.push(cardText ? `用 ${cardText} ${action}` : action);
+  else if (cardText) parts.push(`拿 ${cardText}`);
+  if (!parts.length) return fix;
+  return `${parts.join(' ')} → ${fix}`;
+}
+
+export function buildBigMistakeBadge(feedback) {
+  if (!isBigMistake(feedback)) return null;
+  const fb = feedback || {};
+  const estimate = getFeedbackEvEstimate(fb);
+  const evText = `-${Math.abs(estimate).toFixed(1)}bb`;
+  const oneLiner = buildBigMistakeOneLiner(fb);
+  const text = `✗ ${evText} 差`;
+  return {
+    isBig: true,
+    level: 'bad',
+    icon: '✗',
+    label: '差',
+    evText,
+    text,
+    badgeText: text,
+    oneLiner,
+    hint: oneLiner,
+    title: `${text} · ${oneLiner}`,
+  };
+}
 
 const TAG_BETTER_HINTS = {
   翻前放宽: '早位只用强度达标的牌开池，弱牌直接弃。',

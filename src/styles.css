@@ -4189,3 +4189,212 @@ textarea {
     gap: 3px;
   }
 }
+
+/* ---------- A1/A2 大错徽章（牌桌右下角，可点击复盘） ---------- */
+
+.big-mistake-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  z-index: 7;
+  max-width: min(235px, calc(50% - 12px));
+  padding: 5px 9px;
+  border-radius: 11px;
+  border: 2px solid rgba(224, 90, 90, 0.95);
+  background: linear-gradient(160deg, rgba(74, 18, 18, 0.97), rgba(24, 8, 8, 0.97));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(242, 193, 78, 0.28) inset;
+  color: #ffd7d7;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  pointer-events: auto;
+  animation: grade-in 0.26s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.big-mistake-badge:active {
+  transform: translateY(1px);
+}
+
+.big-mistake-badge:focus-visible {
+  outline: 2px solid #ffe6a3;
+  outline-offset: 2px;
+}
+
+.big-mistake-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.big-mistake-main {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #ffb4b4;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.big-mistake-cta {
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #f2c14e;
+  white-space: nowrap;
+  border: 1px solid rgba(242, 193, 78, 0.45);
+  border-radius: 999px;
+  padding: 0 5px;
+}
+
+.big-mistake-line {
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #ffe6a3;
+  text-align: right;
+}
+
+/* ---------- B1/B2 复盘 → 针对训练入口 ---------- */
+
+.practice-entry {
+  margin-top: 8px;
+  padding: 8px 9px;
+  border-radius: 11px;
+  background: rgba(8, 28, 21, 0.72);
+  border: 1px solid rgba(242, 193, 78, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.practice-entry-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.practice-entry-title {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #ffe6a3;
+  letter-spacing: 0.02em;
+}
+
+.practice-entry-note {
+  font-size: 10px;
+  line-height: 1.4;
+  color: #8fb0a3;
+}
+
+.practice-depth-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.practice-depth-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #9db8ac;
+  margin-right: 2px;
+}
+
+.practice-depth-btn {
+  min-height: 24px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cfe6dc;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.practice-depth-btn.active {
+  border-color: #f2c14e;
+  background: rgba(242, 193, 78, 0.2);
+  color: #ffe6a3;
+}
+
+.practice-entry-options {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.practice-entry-option {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(110, 231, 183, 0.28);
+  background: rgba(42, 163, 107, 0.12);
+  color: #dff7ee;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.practice-entry-option.both {
+  border-color: rgba(242, 193, 78, 0.45);
+  background: rgba(242, 193, 78, 0.12);
+}
+
+.practice-entry-option:active {
+  transform: translateY(1px);
+}
+
+.practice-entry-option:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.practice-entry-option-title {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #ffe6a3;
+  white-space: nowrap;
+}
+
+.practice-entry-option-desc {
+  font-size: 10px;
+  color: #a9cfbf;
+  text-align: right;
+  line-height: 1.3;
+}
+
+.mb-row-actions {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: stretch;
+}
+
+.mb-practice-btn {
+  min-height: 26px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(242, 193, 78, 0.5);
+  background: rgba(242, 193, 78, 0.12);
+  color: #ffe6a3;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mb-practice-btn:active {
+  transform: translateY(1px);
+}
