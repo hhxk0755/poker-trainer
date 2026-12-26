@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { OPPONENTS, OPPONENT_IDS } from '../game/opponents.js';
 import { getPositions, TABLE_SIZE_ADJUST_TEXT } from '../game/reference.js';
+import { BB_AMOUNT_PRESETS, formatMoneyNote, normalizeBbAmount } from '../game/money.js';
 
 const POSITION_HINTS = {
   UTG: '早位 · 最紧',
@@ -12,7 +14,14 @@ const POSITION_HINTS = {
   BB: '大盲 · 防守',
 };
 
-export function SetupPanel({ config, onChange, onStart, onOpenStats }) {
+export function SetupPanel({
+  config,
+  onChange,
+  onStart,
+  onOpenStats,
+  bbAmount,
+  onChangeBbAmount,
+}) {
   const tableSize = config.tableSize === 8 ? 8 : 6;
   const positions = getPositions(tableSize);
   const set = (patch) => onChange({ ...config, ...patch });
@@ -25,6 +34,22 @@ export function SetupPanel({ config, onChange, onStart, onOpenStats }) {
     onChange({ ...config, tableSize: size, heroSeat });
   };
   const styleInfo = config.opponentStyle === 'mix' ? null : OPPONENTS[config.opponentStyle];
+  const [moneyText, setMoneyText] = useState(bbAmount == null ? '' : String(bbAmount));
+
+  useEffect(() => {
+    setMoneyText((cur) =>
+      normalizeBbAmount(cur) === normalizeBbAmount(bbAmount)
+        ? cur
+        : bbAmount == null
+          ? ''
+          : String(bbAmount),
+    );
+  }, [bbAmount]);
+
+  const changeMoney = (raw) => {
+    setMoneyText(raw);
+    onChangeBbAmount?.(raw);
+  };
 
   return (
     <div className="setup">
@@ -122,6 +147,46 @@ export function SetupPanel({ config, onChange, onStart, onOpenStats }) {
           {styleInfo
             ? `VPIP ${styleInfo.vpip}% · 弃牌 ${styleInfo.fold}% · 加注 ${styleInfo.raise}% · CBet ${styleInfo.cbet}%`
             : `其余 ${positions.length - 1} 个座位随机分配 5 类对手，每手重新混合`}
+        </div>
+      </section>
+
+      <section className="setup-section">
+        <div className="setup-label">大盲金额（可选）</div>
+        <div className="pill-row">
+          <button
+            type="button"
+            className={`pill ${bbAmount == null ? 'active' : ''}`}
+            onClick={() => changeMoney('')}
+          >
+            不换算
+          </button>
+          {BB_AMOUNT_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              className={`pill ${normalizeBbAmount(bbAmount) === preset ? 'active' : ''}`}
+              onClick={() => changeMoney(String(preset))}
+            >
+              {preset} 元
+            </button>
+          ))}
+        </div>
+        <div className="bb-input-row">
+          <input
+            className="bb-input"
+            type="text"
+            inputMode="decimal"
+            value={moneyText}
+            onChange={(e) => changeMoney(e.target.value)}
+            placeholder="自定义，如 20"
+            aria-label="大盲金额（元）"
+          />
+          <span className="bb-input-unit">元 / 大盲</span>
+        </div>
+        <div className="setup-note">
+          {bbAmount != null
+            ? `EV 会附带金额换算，例如 -8.2bb${formatMoneyNote(-8.2, bbAmount)}`
+            : '不设置时只显示 bb；设置后只保存在本机 localStorage，用于把 bb 换算成金额。'}
         </div>
       </section>
 

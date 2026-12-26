@@ -6,6 +6,7 @@ import { OPPONENT_DEFAULTS } from '../game/reference.js';
 import { buildReviewLayers } from '../game/review.js';
 import { PRACTICE_DEPTHS, buildPracticeTarget } from '../game/practice.js';
 import { NO_TAG } from '../storage/stats.js';
+import { withMoneyConversion } from '../game/money.js';
 import {
   MISTAKE_SORT_OPTIONS,
   getMistakeHands,
@@ -38,10 +39,11 @@ function opponentLabel(type) {
   return OPPONENT_DEFAULTS[type]?.name || type;
 }
 
-function MistakeRow({ hand, onOpen, onToggleCorrected, selected, onPractice }) {
+function MistakeRow({ hand, onOpen, onToggleCorrected, selected, onPractice, bbAmount }) {
   const cards = Array.isArray(hand.heroCards) ? hand.heroCards : [];
   const corrected = isCorrected(hand);
   const tag = hand.tag || NO_TAG;
+  const evText = withMoneyConversion(fmtEvBb(hand.evEstimate), hand.evEstimate, bbAmount);
 
   const onKeyDown = (e) => {
     if (e.target !== e.currentTarget) return;
@@ -58,7 +60,7 @@ function MistakeRow({ hand, onOpen, onToggleCorrected, selected, onPractice }) {
       tabIndex={0}
       onClick={onOpen}
       onKeyDown={onKeyDown}
-      aria-label={`${cards.join(' ')} ${hand.position || ''} ${tag} ${fmtEvBb(hand.evEstimate)}`}
+      aria-label={`${cards.join(' ')} ${hand.position || ''} ${tag} ${evText}`}
     >
       <div className="mb-row-main">
         <div className="mb-cards">
@@ -75,7 +77,7 @@ function MistakeRow({ hand, onOpen, onToggleCorrected, selected, onPractice }) {
             <span className={`mb-tag ${hand.tag ? 'has-tag' : ''}`}>{tag}</span>
           </div>
           <div className="mb-row-sub">
-            <span className="mb-ev neg">{fmtEvBb(hand.evEstimate)}</span>
+            <span className="mb-ev neg">{evText}</span>
             <span className="mb-time">{fmtTime(hand.timestamp)}</span>
           </div>
         </div>
@@ -111,7 +113,7 @@ function MistakeRow({ hand, onOpen, onToggleCorrected, selected, onPractice }) {
   );
 }
 
-function MistakeReviewCard({ hand, onClose, onToggleCorrected, onStartPractice }) {
+function MistakeReviewCard({ hand, onClose, onToggleCorrected, onStartPractice, bbAmount }) {
   const corrected = isCorrected(hand);
   const cards = Array.isArray(hand.heroCards) ? hand.heroCards : [];
   const layers = buildReviewLayers(hand);
@@ -139,7 +141,7 @@ function MistakeReviewCard({ hand, onClose, onToggleCorrected, onStartPractice }
           </div>
         </div>
 
-        <ReviewLayers layers={layers} />
+        <ReviewLayers layers={layers} bbAmount={bbAmount} />
 
         {hand.userJudgment && (
           <div className="fb-block fb-plain">
@@ -172,7 +174,7 @@ function MistakeReviewCard({ hand, onClose, onToggleCorrected, onStartPractice }
   );
 }
 
-export function MistakeBook({ hands = [], onToggleCorrected, onStartPractice }) {
+export function MistakeBook({ hands = [], onToggleCorrected, onStartPractice, bbAmount }) {
   const [sort, setSort] = useState('loss');
   const [onlyUncorrected, setOnlyUncorrected] = useState(false);
   const [expandedTag, setExpandedTag] = useState(null);
@@ -223,7 +225,11 @@ export function MistakeBook({ hands = [], onToggleCorrected, onStartPractice }) 
           <div className="stats-total-label">{onlyUncorrected ? '未纠正负 EV 手牌' : '负 EV 手牌'}</div>
         </div>
         <div className="mb-summary-right">
-          <div className={`mb-loss ${summary.loss > 0 ? 'neg' : 'zero'}`}>{fmtLossBb(summary.loss)}</div>
+          <div className={`mb-loss ${summary.loss > 0 ? 'neg' : 'zero'}`}>
+            {summary.loss > 0
+              ? withMoneyConversion(fmtLossBb(summary.loss), -Math.abs(summary.loss), bbAmount)
+              : fmtLossBb(summary.loss)}
+          </div>
           <div className="stats-total-label">累计损失 · 已纠正 {summary.correctedCount} 手</div>
         </div>
       </section>
@@ -274,7 +280,10 @@ export function MistakeBook({ hands = [], onToggleCorrected, onStartPractice }) 
                         {group.label}
                       </span>
                       <span className="mb-tag-meta">
-                        {group.count} 手 · 累计损失 {fmtLossBb(group.loss)}
+                        {group.count} 手 · 累计损失{' '}
+                        {group.loss > 0
+                          ? withMoneyConversion(fmtLossBb(group.loss), -Math.abs(group.loss), bbAmount)
+                          : fmtLossBb(group.loss)}
                       </span>
                     </span>
                     <span className="mb-caret">{open ? '▾' : '▸'}</span>
@@ -288,6 +297,7 @@ export function MistakeBook({ hands = [], onToggleCorrected, onStartPractice }) 
                         <MistakeRow
                           key={hand.id}
                           hand={hand}
+                          bbAmount={bbAmount}
                           selected={selectedId === hand.id}
                           onOpen={() => setSelectedId(hand.id)}
                           onToggleCorrected={onToggleCorrected}
@@ -316,6 +326,7 @@ export function MistakeBook({ hands = [], onToggleCorrected, onStartPractice }) 
               <MistakeRow
                 key={hand.id}
                 hand={hand}
+                bbAmount={bbAmount}
                 selected={selectedId === hand.id}
                 onOpen={() => setSelectedId(hand.id)}
                 onToggleCorrected={onToggleCorrected}
@@ -347,6 +358,7 @@ export function MistakeBook({ hands = [], onToggleCorrected, onStartPractice }) 
                   <MistakeRow
                     key={hand.id}
                     hand={hand}
+                    bbAmount={bbAmount}
                     selected={selectedId === hand.id}
                     onOpen={() => setSelectedId(hand.id)}
                     onToggleCorrected={onToggleCorrected}
@@ -362,6 +374,7 @@ export function MistakeBook({ hands = [], onToggleCorrected, onStartPractice }) 
       {selected && (
         <MistakeReviewCard
           hand={selected}
+          bbAmount={bbAmount}
           onClose={() => setSelectedId(null)}
           onToggleCorrected={onToggleCorrected}
           onStartPractice={onStartPractice}

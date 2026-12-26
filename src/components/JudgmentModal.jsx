@@ -3,6 +3,7 @@ import { cardLabel, isRed } from '../game/cards.js';
 import {
   appendTemplate,
   buildHandReview,
+  buildQuickJudgmentOptions,
   buildQuickTemplates,
   insertTerm,
   isTemplateInserted,
@@ -16,6 +17,7 @@ export function JudgmentModal({ game, initialText = '', onSubmit, onSkip, onClos
   const ok = text.trim().length > 0;
   const recap = useMemo(() => buildHandReview(game), [game]);
   const templates = useMemo(() => buildQuickTemplates(game), [game]);
+  const quickOptions = useMemo(() => buildQuickJudgmentOptions(game), [game]);
 
   useEffect(() => {
     if (!caretReq || !inputRef.current) return;
@@ -36,6 +38,12 @@ export function JudgmentModal({ game, initialText = '', onSubmit, onSkip, onClos
     const res = appendTemplate(text, tpl);
     setText(res.text);
     setCaretReq({ pos: res.cursor, scrollEnd: true });
+  };
+
+  const applyQuickOption = (opt) => {
+    if (inputRef.current) inputRef.current.focus();
+    setText(opt.text);
+    setCaretReq({ pos: opt.text.length, scrollEnd: true });
   };
 
   const addTerm = (term) => {
@@ -136,6 +144,30 @@ export function JudgmentModal({ game, initialText = '', onSubmit, onSkip, onClos
             })}
           </div>
         </div>
+
+        {quickOptions.length > 0 && (
+          <div className="judge-tools">
+            <div className="judge-tools-label">一句话快捷选项 · 点一下填满，可继续改</div>
+            <div className="judge-quick-row">
+              {quickOptions.map((opt) => {
+                const active = text.trim() === opt.text;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`judge-quick-btn${active ? ' is-active' : ''}`}
+                    title={opt.text}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyQuickOption(opt)}
+                  >
+                    <span className="judge-quick-label">{opt.label}</span>
+                    <span className="judge-quick-text">{opt.text}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="judge-tools">
           <div className="judge-tools-label">术语提示 · 点一下插入输入框</div>

@@ -8,6 +8,7 @@ import { EV_NOTE } from '../game/reference.js';
 import { MistakeBook } from './MistakeBook.jsx';
 import { RoundReport } from './RoundReport.jsx';
 import { CounterCards } from './CounterCards.jsx';
+import { withMoneyConversion } from '../game/money.js';
 
 function fmtEv(value) {
   const v = Math.round(value * 10) / 10;
@@ -42,7 +43,7 @@ function StatBars({ rows, emptyHint }) {
   );
 }
 
-export function StatsPanel({ onBack, onStartPractice }) {
+export function StatsPanel({ onBack, onStartPractice, bbAmount }) {
   const [hands, setHands] = useState([]);
   const [status, setStatus] = useState('loading');
   const [tab, setTab] = useState('stats');
@@ -191,7 +192,7 @@ export function StatsPanel({ onBack, onStartPractice }) {
                     <div className="ev-tiles">
                       <div className="ev-tile">
                         <div className={`ev-tile-value ${stats.evTotal >= 0 ? 'pos' : 'neg'}`}>
-                          {fmtEv(stats.evTotal)}bb
+                          {withMoneyConversion(`${fmtEv(stats.evTotal)}bb`, stats.evTotal, bbAmount)}
                         </div>
                         <div className="ev-tile-label">累计决策 EV 合计</div>
                       </div>
@@ -218,7 +219,7 @@ export function StatsPanel({ onBack, onStartPractice }) {
                             <div
                               key={`${h.id || 'ev'}-${i}`}
                               className={`ev-curve-col ${pos ? 'pos' : 'neg'}`}
-                              title={`${h.timestamp ? h.timestamp.slice(5, 16).replace('T', ' ') : `第 ${i + 1} 手`} · 决策 EV ${fmtEv(est)}bb${h.evResult != null ? ` · 实际 ${fmtSignedNum(h.evResult)}` : ''}`}
+                              title={`${h.timestamp ? h.timestamp.slice(5, 16).replace('T', ' ') : `第 ${i + 1} 手`} · 决策 EV ${withMoneyConversion(`${fmtEv(est)}bb`, est, bbAmount)}${h.evResult != null ? ` · 实际 ${withMoneyConversion(fmtSignedNum(h.evResult), h.evResult, bbAmount)}` : ''}`}
                             >
                               <div
                                 className={`ev-curve-bar ${pos ? 'pos' : 'neg'}`}
@@ -278,6 +279,7 @@ export function StatsPanel({ onBack, onStartPractice }) {
       {status === 'ready' && tab === 'mistakes' && (
         <MistakeBook
           hands={hands}
+          bbAmount={bbAmount}
           onToggleCorrected={onToggleCorrected}
           onStartPractice={onStartPractice}
         />
@@ -327,7 +329,11 @@ export function StatsPanel({ onBack, onStartPractice }) {
               )}
               {activeRoundReport && (
                 <section className="stats-card round-report-card">
-                  <RoundReport report={activeRoundReport} onStartPractice={onStartPractice} />
+                  <RoundReport
+                    report={activeRoundReport}
+                    bbAmount={bbAmount}
+                    onStartPractice={onStartPractice}
+                  />
                 </section>
               )}
             </>

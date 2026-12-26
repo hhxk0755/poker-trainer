@@ -4,6 +4,7 @@ import { buildReviewLayers } from '../game/review.js';
 import { buildPlainFeedback } from '../game/plain.js';
 import { ReviewLayers } from './ReviewLayers.jsx';
 import { PracticeEntry } from './PracticeEntry.jsx';
+import { withMoneyConversion } from '../game/money.js';
 
 const FB_MODE_KEY = 'poker-trainer-feedback-mode';
 
@@ -35,6 +36,7 @@ export function FeedbackModal({
   feedback,
   judgment,
   record,
+  bbAmount,
   onNext,
   onClose,
   onCoach,
@@ -74,6 +76,18 @@ export function FeedbackModal({
   const evResult = ev
     ? `${ev.result > 0 ? '+' : ''}${Number(ev.result).toFixed(2).replace(/\.?0+$/, '')}bb`
     : '';
+  const gradeEvText = fb.grade?.evText
+    ? withMoneyConversion(fb.grade.evText, fb.grade.estimate, bbAmount)
+    : '';
+  const evEstimateText = ev
+    ? withMoneyConversion(`${fmtEv(ev.estimate)}bb`, ev.estimate, bbAmount)
+    : '';
+  const evResultText = ev ? withMoneyConversion(evResult, ev.result, bbAmount) : '';
+  const evCompareText = ev
+    ? bbAmount != null
+      ? `决策 EV vs 实际结果：${evEstimateText} vs ${evResultText}`
+      : ev.compareLine
+    : '';
 
   return (
     <div className="modal-backdrop">
@@ -94,8 +108,12 @@ export function FeedbackModal({
             <span className="fb-grade-badge">
               {fb.grade.icon} {fb.grade.label}
             </span>
-            {fb.grade.evText && <span className="fb-grade-ev">{fb.grade.evText}</span>}
-            <span className="fb-grade-hint">{fb.grade.hint}</span>
+            {gradeEvText && <span className="fb-grade-ev">{gradeEvText}</span>}
+            {fb.grade.rightLine ? (
+              <span className="fb-grade-right">{fb.grade.rightLine}</span>
+            ) : (
+              <span className="fb-grade-hint">{fb.grade.hint}</span>
+            )}
           </div>
         )}
 
@@ -168,10 +186,10 @@ export function FeedbackModal({
               <span className={`fb-ev-badge ${evTone}`}>{ev.directionText}</span>
             </div>
             <div className="fb-ev-main">
-              <span className={`fb-ev-estimate ${evTone}`}>{fmtEv(ev.estimate)}bb</span>
-              <span className="fb-ev-result">实际结果 {evResult}</span>
+              <span className={`fb-ev-estimate ${evTone}`}>{evEstimateText}</span>
+              <span className="fb-ev-result">实际结果 {evResultText}</span>
             </div>
-            <div className="fb-ev-compare">{ev.compareLine}</div>
+            <div className="fb-ev-compare">{evCompareText}</div>
             <div className="fb-text fb-ev-reason">{ev.reason}</div>
             <div className="fb-ev-note">{ev.note}</div>
           </div>
@@ -213,7 +231,7 @@ export function FeedbackModal({
         {layers && (
           <div className="fb-review">
             <div className="fb-label fb-review-title">六层复盘 · 方向 / EV 归因 / 修正</div>
-            <ReviewLayers layers={layers} />
+            <ReviewLayers layers={layers} bbAmount={bbAmount} />
           </div>
         )}
           </>

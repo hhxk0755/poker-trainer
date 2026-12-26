@@ -2638,3 +2638,318 @@ assert.equal(
 
   console.log('OK instant big-mistake badge + review-to-practice loop checks');
 }
+
+/* ---------- 新增：牌桌对策卡 / 手牌参考强度 / 金额换算 / 对在哪 / 折叠日志 / 自选重点 / 快捷判断 ---------- */
+
+{
+  const equityMod = await import('../src/game/equity.js');
+  const moneyMod = await import('../src/game/money.js');
+  const gradeMod = await import('../src/game/grade.js');
+  const judgmentMod = await import('../src/game/judgment.js');
+  const fsMod = await import('node:fs');
+
+  const lcg = (seed = 987654) => {
+    let s = seed >>> 0;
+    return () => {
+      s = (1664525 * s + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  };
+
+  /* ---------- #2 手牌参考强度（胜率 + 开池门槛） ---------- */
+
+  const {
+    buildHandReference,
+    buildPreflopHandReference,
+  } = equityMod;
+  assert.equal(buildPreflopHandReference, buildHandReference, 'preflop hand reference alias exported');
+
+  const refTrash = buildHandReference(
+    { hole: ['7s', '2h'], position: 'UTG', tableSize: 6 },
+    { iterations: 600, rng: lcg(11) },
+  );
+  assert.equal(refTrash.available, true);
+  assert.equal(refTrash.holeText, '7♠2♥');
+  assert.equal(refTrash.position, 'UTG');
+  assert.equal(refTrash.threshold, PREFLOP_DIRECTIONS[6].UTG.openThreshold);
+  assert.equal(refTrash.threshold, 54);
+  assert.equal(refTrash.equityPct, Math.round(refTrash.equity));
+  assert.ok(refTrash.equityPct < refTrash.threshold, '72o below UTG open threshold');
+  assert.equal(refTrash.above, false);
+  assert.equal(refTrash.verdict, '该弃');
+  assert.equal(
+    refTrash.line,
+    `UTG · 7♠2♥ · 翻前胜率约 ${refTrash.equityPct}% · 低于 UTG 开池门槛 → 该弃`,
+  );
+  assert.equal(refTrash.note, '方向性估算，非 solver 精确值');
+
+  const refAA = buildHandReference(
+    { hole: ['As', 'Ah'], position: 'UTG', tableSize: 6 },
+    { iterations: 600, rng: lcg(12) },
+  );
+  assert.equal(refAA.available, true);
+  assert.ok(refAA.equityPct > refTrash.equityPct, 'AA stronger than 72o');
+  assert.equal(refAA.above, true);
+  assert.equal(refAA.verdict, '该打');
+  assert.ok(refAA.line.includes('高于 UTG 开池门槛 → 该打'));
+
+  const refEight = buildHandReference(
+    { hole: ['As', 'Ah'], position: 'UTG+1', tableSize: 8 },
+    { iterations: 400, rng: lcg(13) },
+  );
+  assert.equal(refEight.tableSize, 8);
+  assert.equal(refEight.threshold, PREFLOP_DIRECTIONS[8]['UTG+1'].openThreshold);
+
+  const refGame = createHand({ heroSeat: 'UTG', tableSize: 6 });
+  refGame.players[refGame.heroSeat].hole = ['7s', '2h'];
+  const refFromGame = buildHandReference(refGame, { iterations: 500, rng: lcg(14) });
+  assert.equal(refFromGame.available, true);
+  assert.equal(refFromGame.position, 'UTG');
+  assert.equal(refFromGame.holeText, '7♠2♥');
+  assert.ok(refFromGame.line.includes('UTG · 7♠2♥ · 翻前胜率约'));
+  assert.equal(refFromGame.above, false);
+
+  const refShort = buildHandReference({ hole: ['As'], position: 'UTG', tableSize: 6 });
+  assert.equal(refShort.available, false);
+  assert.equal(refShort.error, '需要 2 张起手牌');
+  assert.equal(refShort.line, '');
+  const refNoPos = buildHandReference({ hole: ['As', 'Ks'], position: 'MP', tableSize: 6 });
+  assert.equal(refNoPos.available, false);
+  assert.ok(refNoPos.error.includes('当前桌型暂无该位置的开池参考'));
+
+  /* ---------- #3 bb → 金额换算与 localStorage 键 ---------- */
+
+  assert.equal(moneyMod.BB_AMOUNT_KEY, 'poker-trainer-bb-amount');
+  assert.deepEqual(moneyMod.BB_AMOUNT_PRESETS, [10, 100]);
+  assert.equal(moneyMod.normalizeBbAmount(''), null);
+  assert.equal(moneyMod.normalizeBbAmount(null), null);
+  assert.equal(moneyMod.normalizeBbAmount(undefined), null);
+  assert.equal(moneyMod.normalizeBbAmount('abc'), null);
+  assert.equal(moneyMod.normalizeBbAmount('0'), null);
+  assert.equal(moneyMod.normalizeBbAmount('-5'), null);
+  assert.equal(moneyMod.normalizeBbAmount('10'), 10);
+  assert.equal(moneyMod.normalizeBbAmount(' 20 '), 20);
+  assert.equal(moneyMod.normalizeBbAmount('12.5'), 12.5);
+  assert.equal(moneyMod.formatMoneyText(-8.2, 100), '≈ -820 元');
+  assert.equal(moneyMod.formatMoneyText(8.2, 100), '≈ +820 元');
+  assert.equal(moneyMod.formatMoneyText(-8.2, 10), '≈ -82 元');
+  assert.equal(moneyMod.formatMoneyText(1.25, 10), '≈ +12.5 元');
+  assert.equal(moneyMod.formatMoneyText(0, 100), '≈ 0 元');
+  assert.equal(moneyMod.formatMoneyText(-8.2, null), '');
+  assert.equal(moneyMod.formatMoneyText(-8.2, 0), '');
+  assert.equal(moneyMod.formatMoneyText(-8.2, 'abc'), '');
+  assert.equal(moneyMod.formatMoneyNote(-8.2, 100), '（≈ -820 元）');
+  assert.equal(moneyMod.formatMoneyNote(-8.2, null), '');
+  assert.equal(moneyMod.withMoneyConversion('-8.2bb', -8.2, 100), '-8.2bb（≈ -820 元）');
+  assert.equal(moneyMod.withMoneyConversion('-8.2bb', -8.2, null), '-8.2bb');
+  assert.equal(moneyMod.withMoneyConversion('+1.5bb', 1.5, 10), '+1.5bb（≈ +15 元）');
+  assert.equal(moneyMod.loadBbAmount(), null, 'node 无 localStorage 时安全返回 null');
+  assert.equal(moneyMod.saveBbAmount('100'), 100, 'node 无 localStorage 时仍返回规范化值');
+  assert.equal(moneyMod.saveBbAmount(''), null);
+
+  /* ---------- #4 徽章「对在哪」 ---------- */
+
+  const {
+    buildHandGrade,
+    buildBigMistakeBadge,
+  } = gradeMod;
+  const goodRight = buildHandGrade({
+    position: 'UTG',
+    heroCards: ['7s', '2h'],
+    heroAction: 'fold',
+    direction: '更紧',
+    ev: { estimate: 0.4 },
+  });
+  assert.equal(goodRight.level, 'good');
+  assert.equal(goodRight.rightLine, 'UTG 弃掉 7♠2♥，符合这个位置只开强牌的方向');
+
+  const earlyFoldKeep = buildHandGrade({
+    position: 'UTG',
+    heroCards: ['7s', '2h'],
+    heroAction: 'fold',
+    direction: '维持当前',
+    ev: { estimate: 0.4 },
+  });
+  assert.equal(earlyFoldKeep.level, 'good');
+  assert.equal(earlyFoldKeep.rightLine, 'UTG 弃掉 7♠2♥，符合这个位置只开强牌的方向');
+
+  const widerRight = buildHandGrade({
+    position: 'BTN',
+    heroCards: ['As', 'Kh'],
+    heroAction: 'raise',
+    direction: '更宽',
+    ev: { estimate: 0.5 },
+  });
+  assert.equal(widerRight.level, 'good');
+  assert.ok(widerRight.rightLine.includes('BTN 用 A♠K♥ 加注'));
+  assert.ok(widerRight.rightLine.includes('可以更宽'));
+
+  const keepRight = buildHandGrade({
+    position: 'CO',
+    heroCards: ['Qh', 'Qd'],
+    heroAction: 'call',
+    direction: '维持当前',
+    ev: { estimate: 0.5 },
+  });
+  assert.equal(keepRight.level, 'good');
+  assert.ok(keepRight.rightLine.includes('CO 用 Q♥Q♦ 跟注'));
+  assert.ok(keepRight.rightLine.includes('符合这个位置的参考方向'));
+
+  const fallbackRight = buildHandGrade({
+    position: 'UTG',
+    heroAction: 'fold',
+    ev: { estimate: 0.4 },
+  });
+  assert.equal(fallbackRight.rightLine, 'UTG 弃牌，符合参考思路。');
+
+  const warnRight = buildHandGrade({
+    position: 'UTG',
+    heroCards: ['7s', '2h'],
+    heroAction: 'raise',
+    tag: '翻前放宽',
+    direction: '更紧',
+    ev: { estimate: -1 },
+  });
+  assert.equal(warnRight.level, 'warn');
+  assert.equal(warnRight.rightLine, '');
+  const badRight = buildHandGrade({
+    position: 'UTG',
+    heroCards: ['7s', '2h'],
+    heroAction: 'raise',
+    tag: '翻前放宽',
+    direction: '更紧',
+    ev: { estimate: -8.2 },
+  });
+  assert.equal(badRight.level, 'bad');
+  assert.equal(badRight.rightLine, '');
+
+  const badgeMoney = buildBigMistakeBadge({
+    estimate: -8.2,
+    position: 'UTG',
+    heroCards: ['7s', '2h'],
+    heroAction: 'raise',
+    tag: '翻前放宽',
+  });
+  assert.equal(badgeMoney.estimate, -8.2);
+  assert.equal(badgeMoney.evText, '-8.2bb');
+
+  /* ---------- #7 一句话快捷选项 ---------- */
+
+  const { buildQuickJudgmentOptions } = judgmentMod;
+  assert.equal(typeof buildQuickJudgmentOptions, 'function');
+  const quickGame = createHand({ heroSeat: 'UTG', tableSize: 6 });
+  quickGame.players[quickGame.heroSeat].hole = ['7s', '2h'];
+  quickGame.heroHistory = [
+    { street: 'preflop', type: 'call', amount: 1, toCall: 1, facingBet: true },
+    { street: 'flop', type: 'call', amount: 2, toCall: 2, facingBet: true },
+  ];
+  const quickOpts = buildQuickJudgmentOptions(quickGame);
+  assert.ok(Array.isArray(quickOpts));
+  assert.ok(quickOpts.length >= 2 && quickOpts.length <= 3);
+  const forbiddenQuickTerms = ['方向', '更紧', '更宽', '维持当前', '建议', '应该'];
+  for (const opt of quickOpts) {
+    assert.ok(opt.id && opt.label && typeof opt.text === 'string' && opt.text.length > 0);
+    assert.ok(opt.text.endsWith('。'), `quick option complete sentence: ${opt.text}`);
+    assert.ok(!opt.text.includes('……'), 'quick option has no fill-in blank');
+    for (const term of forbiddenQuickTerms) {
+      assert.ok(!opt.text.includes(term), `quick option must not leak "${term}": ${opt.text}`);
+    }
+  }
+  assert.ok(quickOpts.some((o) => o.text.includes('UTG')));
+  assert.ok(quickOpts.some((o) => o.text.includes('7♠2♥')));
+  assert.ok(quickOpts.some((o) => o.text.includes('跟注')));
+  assert.equal(new Set(quickOpts.map((o) => o.text)).size, quickOpts.length);
+
+  const foldQuickGame = createHand({ heroSeat: 'UTG', tableSize: 6 });
+  foldQuickGame.players[foldQuickGame.heroSeat].hole = ['7s', '2h'];
+  foldQuickGame.heroHistory = [{ street: 'preflop', type: 'fold' }];
+  const foldQuickOpts = buildQuickJudgmentOptions(foldQuickGame);
+  assert.ok(foldQuickOpts.some((o) => o.text.includes('弃牌')));
+  assert.deepEqual(buildQuickJudgmentOptions({ players: [], heroSeat: 0 }), []);
+
+  /* ---------- 组件接线 / 文案 / 样式检查 ---------- */
+
+  const readSrc = (rel) => fsMod.readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+  const tableSrc = readSrc('../src/components/Table.jsx');
+  assert.ok(tableSrc.includes('getCounterCard'), 'table popover uses counter card data');
+  assert.ok(tableSrc.includes('对手对策卡摘要'), 'table opponent popover label');
+  assert.ok(tableSrc.includes('table-popover'), 'table popover markup');
+  assert.ok(tableSrc.includes('buildHandReference'), 'table hero popover uses hand reference');
+  assert.ok(tableSrc.includes('手牌参考强度'), 'table hero popover label');
+  assert.ok(tableSrc.includes('非教练路线'), 'hand reference is not coach route');
+  assert.ok(!tableSrc.includes('buildCoachRoute'), 'table does not embed coach route');
+  assert.ok(tableSrc.includes('rightLine'), 'table shows right-line explanation');
+  assert.ok(tableSrc.includes('withMoneyConversion'), 'table badge applies money conversion');
+
+  const seatSrc = readSrc('../src/components/Seat.jsx');
+  assert.ok(seatSrc.includes('onSelect') && seatSrc.includes('tappable'), 'seats are tappable');
+
+  const setupSrc = readSrc('../src/components/SetupPanel.jsx');
+  assert.ok(setupSrc.includes('大盲金额'), 'setup exposes bb amount setting');
+  assert.ok(setupSrc.includes('BB_AMOUNT_PRESETS'));
+  assert.ok(setupSrc.includes('onChangeBbAmount'));
+
+  const appSrc = readSrc('../src/App.jsx');
+  assert.ok(appSrc.includes('loadBbAmount') && appSrc.includes('saveBbAmount'));
+  assert.ok(appSrc.includes('bbAmount={bbAmount}'), 'app passes bbAmount into views');
+
+  const feedbackModalSrc = readSrc('../src/components/FeedbackModal.jsx');
+  assert.ok(feedbackModalSrc.includes('withMoneyConversion'));
+  assert.ok(feedbackModalSrc.includes('fb-grade-right'), 'feedback modal shows right-line');
+  assert.ok(feedbackModalSrc.includes('bbAmount={bbAmount}'));
+
+  const reviewLayersSrc = readSrc('../src/components/ReviewLayers.jsx');
+  assert.ok(reviewLayersSrc.includes('bbAmount') && reviewLayersSrc.includes('withMoneyConversion'));
+
+  const roundReportSrc = readSrc('../src/components/RoundReport.jsx');
+  assert.ok(roundReportSrc.includes('PRACTICE_FOCUS_TAGS'), 'round report lets user pick all focus tags');
+  assert.ok(roundReportSrc.includes('selectedTag'));
+  assert.ok(roundReportSrc.includes('本轮重点'), 'round report keeps system recommended tag');
+  assert.ok(roundReportSrc.includes('withMoneyConversion'));
+
+  const roundModalSrc = readSrc('../src/components/RoundReportModal.jsx');
+  assert.ok(roundModalSrc.includes('bbAmount={bbAmount}'));
+
+  const statsPanelSrc = readSrc('../src/components/StatsPanel.jsx');
+  assert.ok(statsPanelSrc.includes('bbAmount={bbAmount}'));
+  assert.ok(statsPanelSrc.includes('withMoneyConversion'));
+
+  const mistakeBookSrc = readSrc('../src/components/MistakeBook.jsx');
+  assert.ok(mistakeBookSrc.includes('bbAmount={bbAmount}'));
+  assert.ok(mistakeBookSrc.includes('withMoneyConversion'));
+
+  const actionLogSrc = readSrc('../src/components/ActionLog.jsx');
+  assert.ok(actionLogSrc.includes('log-toggle'), 'action log has collapse toggle');
+  assert.ok(actionLogSrc.includes('useState(false)'), 'action log defaults to collapsed');
+  assert.ok(actionLogSrc.includes('log-scroll'), 'expanded action log keeps scrolling');
+
+  const judgeModalSrc = readSrc('../src/components/JudgmentModal.jsx');
+  assert.ok(judgeModalSrc.includes('buildQuickJudgmentOptions'));
+  assert.ok(judgeModalSrc.includes('一句话快捷选项'));
+  assert.ok(judgeModalSrc.includes('judge-quick-btn'));
+
+  const cssSrc = readSrc('../src/styles.css');
+  for (const selector of [
+    '.table-popover-layer',
+    '.table-popover',
+    '.seat.tappable',
+    '.seat.selected',
+    '.hand-grade-right',
+    '.big-mistake-money',
+    '.fb-grade-right',
+    '.bb-input',
+    '.round-practice-picker',
+    '.round-practice-tag',
+    '.round-practice-rec',
+    '.log-toggle',
+    '.log-scroll',
+    '.judge-quick-btn',
+  ]) {
+    assert.ok(cssSrc.includes(selector), `styles contains ${selector}`);
+  }
+
+  console.log(
+    'OK table counter/hand reference + money conversion + right-line + collapsible log + focus picker + quick judgment checks',
+  );
+}

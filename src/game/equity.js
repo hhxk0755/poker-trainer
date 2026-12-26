@@ -1,10 +1,11 @@
-import { makeDeck, RANK_VAL } from './cards.js';
+import { cardLabel, makeDeck, RANK_VAL } from './cards.js';
 import { compareEval, evalBest } from './evaluator.js';
 import {
   DISCLAIMER,
   EV_NOTE,
   OPPONENT_DEFAULTS,
   getOpponentParams,
+  getPreflopDirection,
   normalizeTableSize,
 } from './reference.js';
 
@@ -346,3 +347,99 @@ export function buildHandDataSupport(input, options = {}) {
     solverNote: DISCLAIMER,
   };
 }
+
+function extractReferenceInput(input) {
+  const src = input || {};
+  const isGame =
+    Array.isArray(src.players) &&
+    src.heroSeat != null &&
+    src.players[src.heroSeat] &&
+    typeof src.players[src.heroSeat] === 'object';
+  if (isGame) {
+    const hero = src.players[src.heroSeat];
+    return {
+      hole: Array.isArray(hero.hole) ? hero.hole.slice(0, 2) : [],
+      position: hero.position || null,
+      tableSize: normalizeTableSize(src.config?.tableSize),
+    };
+  }
+  const hole = Array.isArray(src.hole)
+    ? src.hole.slice(0, 2)
+    : Array.isArray(src.heroCards)
+      ? src.heroCards.slice(0, 2)
+      : [];
+  return {
+    hole,
+    position: src.position || null,
+    tableSize: normalizeTableSize(src.tableSize),
+  };
+}
+
+export function buildHandReference(input, options = {}) {
+  const { iterations = 2000, rng } = options;
+  const { hole, position, tableSize } = extractReferenceInput(input);
+  const holeText = hole.map((card) => cardLabel(card)).join('');
+  const dir = position ? getPreflopDirection(position, tableSize) : null;
+
+  if (hole.length < 2 || !dir) {
+    return {
+      available: false,
+      hole,
+      holeText,
+      position,
+      tableSize,
+      equity: null,
+      equityPct: null,
+      threshold: dir ? dir.openThreshold : null,
+      openThreshold: dir ? dir.openThreshold : null,
+      openFreq: dir ? dir.openFreq : null,
+      above: null,
+      relation: null,
+      verdict: '',
+      conclusion: '',
+      line: '',
+      error: hole.length < 2 ? '需要 2 张起手牌' : '当前桌型暂无该位置的开池参考',
+      note: EV_NOTE,
+      disclaimer: DISCLAIMER,
+    };
+  }
+
+  const equityOptions = { iterations };
+  if (typeof rng === 'function') equityOptions.rng = rng;
+  const equityResult = estimateEquity(hole, equityOptions);
+  const threshold = dir.openThreshold;
+  const equityPct = Math.round(equityResult.equity);
+  const above = equityPct >= threshold;
+  const verdict = above ? '该打' : '该弃';
+  const relationText = above ? '高于' : '低于';
+  const conclusion = `${relationText} ${position} 开池门槛 → ${verdict}`;
+  const line = `${position} · ${holeText} · 翻前胜率约 ${equityPct}% · ${conclusion}`;
+
+  return {
+    available: true,
+    hole,
+    holeText,
+    position,
+    tableSize,
+    equity: equityResult.equity,
+    equityPct,
+    threshold,
+    openThreshold: threshold,
+    openFreq: dir.openFreq,
+    sizing: dir.sizing,
+    direction: dir.direction,
+    positionNote: dir.note || '',
+    above,
+    relation: above ? 'above' : 'below',
+    verdict,
+    conclusion,
+    line,
+    iterations: equityResult.iterations,
+    equityNote: `蒙特卡洛 ${equityResult.iterations} 次`,
+    note: EV_NOTE,
+    disclaimer: DISCLAIMER,
+    error: null,
+  };
+}
+
+export const buildPreflopHandReference = buildHandReference;

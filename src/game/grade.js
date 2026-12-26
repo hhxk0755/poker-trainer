@@ -85,6 +85,7 @@ export function buildBigMistakeBadge(feedback) {
     level: 'bad',
     icon: '✗',
     label: '差',
+    estimate,
     evText,
     text,
     badgeText: text,
@@ -115,6 +116,50 @@ function buildHint(feedback, tag, level) {
   return '更好的打法：按参考方向保持即可。';
 }
 
+function buildRightLine(feedback, level) {
+  if (level !== HAND_GRADE_LEVELS.GOOD) return '';
+  const fb = feedback || {};
+  const position = fb.position || '';
+  const cards = Array.isArray(fb.heroCards)
+    ? fb.heroCards
+    : Array.isArray(fb.hole)
+      ? fb.hole
+      : [];
+  const cardText = cards.slice(0, 2).map((c) => cardLabel(c)).join('');
+  const action = fb.heroAction || fb.action || null;
+  const direction = fb.direction || '';
+  const earlyFold =
+    action === 'fold' && ['UTG', 'UTG+1', 'MP', 'HJ'].includes(position);
+  const dirText =
+    direction === '更紧' || (direction === '维持当前' && earlyFold)
+      ? '符合这个位置只开强牌的方向'
+      : direction === '更宽'
+        ? '符合这个位置可以更宽的方向'
+        : direction === '维持当前'
+          ? '符合这个位置的参考方向'
+          : '';
+  let head = '';
+  if (position && action) {
+    if (action === 'fold') head = cardText ? `${position} 弃掉 ${cardText}` : `${position} 弃牌`;
+    else if (cardText) head = `${position} 用 ${cardText} ${ACTION_WORDS[action] || '行动'}`;
+    else head = `${position} ${ACTION_WORDS[action] || '行动'}`;
+  } else if (action) {
+    if (action === 'fold') head = cardText ? `弃掉 ${cardText}` : '弃牌';
+    else if (cardText) head = `用 ${cardText} ${ACTION_WORDS[action] || '行动'}`;
+    else head = ACTION_WORDS[action] || '行动';
+  } else if (cardText) {
+    head = position ? `${position} 拿 ${cardText}` : `拿 ${cardText}`;
+  } else if (position) {
+    head = position;
+  }
+  if (!head) {
+    return fb.reason || fb.directionLine || '这手打法与参考思路一致。';
+  }
+  if (dirText) return `${head}，${dirText}`;
+  if (fb.reason) return `${head}，${fb.reason}`;
+  return `${head}，符合参考思路。`;
+}
+
 export function buildHandGrade(feedback) {
   const fb = feedback || {};
   const tag = fb.tag || null;
@@ -138,6 +183,7 @@ export function buildHandGrade(feedback) {
 
   const meta = HAND_GRADE_META[level];
   const hint = buildHint(fb, tag, level);
+  const rightLine = buildRightLine(fb, level);
   const evText =
     estimate == null
       ? ''
@@ -154,6 +200,7 @@ export function buildHandGrade(feedback) {
     estimate,
     evText,
     hint,
+    rightLine,
     disclaimer: '方向性估算，非 solver 精确值',
   };
 }

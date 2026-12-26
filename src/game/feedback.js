@@ -524,14 +524,6 @@ export function buildFeedback(game, judgment = '') {
     potFinal: Number(game.potFinal) || 0,
     heroNet,
   });
-  const grade = buildHandGrade({
-    tag,
-    direction,
-    directionLine,
-    reason,
-    ev,
-  });
-
   const heroCards = hero.hole ? hero.hole.slice(0, 2) : [];
   const heroAction = (() => {
     if (tag === 'bluff 失控') {
@@ -551,6 +543,16 @@ export function buildFeedback(game, judgment = '') {
     if (key) return key.type;
     return hh[0]?.type || null;
   })();
+  const grade = buildHandGrade({
+    position: pos,
+    heroCards,
+    heroAction,
+    tag,
+    direction,
+    directionLine,
+    reason,
+    ev,
+  });
   const bigMistake = buildBigMistakeBadge({
     ...grade,
     position: pos,

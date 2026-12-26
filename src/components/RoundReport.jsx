@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import { Card } from './Card.jsx';
 import { ReviewLayers } from './ReviewLayers.jsx';
 import { EV_NOTE } from '../game/reference.js';
-import { PRACTICE_TARGET_STREAK } from '../game/practice.js';
+import { PRACTICE_FOCUS_TAGS, PRACTICE_TARGET_STREAK } from '../game/practice.js';
+import { withMoneyConversion } from '../game/money.js';
 
 function fmtEvBb(value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
@@ -34,8 +36,16 @@ function tagDeltaTone(label, delta) {
   return (isNoTag ? !up : up) ? 'up' : 'down';
 }
 
-export function RoundReport({ report, onStartPractice }) {
+export function RoundReport({ report, onStartPractice, bbAmount }) {
   const { focus, reviewHands, goal, comparison } = report;
+  const recommendedTag = focus.tag || null;
+  const [selectedTag, setSelectedTag] = useState(recommendedTag || '');
+
+  useEffect(() => {
+    setSelectedTag(focus.tag || '');
+  }, [focus.tag, report.roundIndex]);
+
+  const evTotalText = withMoneyConversion(fmtEvBb(report.evTotal), report.evTotal, bbAmount);
 
   return (
     <div className="round-report">
@@ -48,7 +58,7 @@ export function RoundReport({ report, onStartPractice }) {
         </div>
         <div className="round-head-sub">
           决策 EV 合计{' '}
-          <b className={report.evTotal >= 0 ? 'pos' : 'neg'}>{fmtEvBb(report.evTotal)}</b>
+          <b className={report.evTotal >= 0 ? 'pos' : 'neg'}>{evTotalText}</b>
           {' · '}EV 为正 {report.evPositivePct}%（{report.evCount} 手）
         </div>
       </div>
@@ -57,22 +67,63 @@ export function RoundReport({ report, onStartPractice }) {
         <div className="fb-label">本轮重点 · 只改 1 个</div>
         <div className="round-focus-title">{focus.title}</div>
         <div className="round-focus-basis">{focus.basis}</div>
-        {onStartPractice && focus.tag && (
+        {onStartPractice && (
           <>
-            <button
-              type="button"
-              className="btn btn-primary round-practice-btn"
-              onClick={() => onStartPractice(focus.tag)}
-            >
-              🎯 开始目标练习：{focus.tag}
-            </button>
-            <div className="round-practice-hint">
-              只练这一个错：连续 {PRACTICE_TARGET_STREAK} 手不再犯「{focus.tag}」即达成，可随时退出。
+            <div className="round-practice-picker">
+              <div className="round-practice-picker-label">
+                选一个想练的重点
+                {recommendedTag
+                  ? `（默认：本轮重点「${recommendedTag}」）`
+                  : '（本轮无系统推荐，可自选）'}
+              </div>
+              <div
+                className="round-practice-tags"
+                role="group"
+                aria-label="选择目标练习重点"
+              >
+                {PRACTICE_FOCUS_TAGS.map((tag) => {
+                  const active = selectedTag === tag;
+                  const isRecommended = tag === recommendedTag;
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      className={`round-practice-tag${active ? ' active' : ''}${
+                        isRecommended ? ' recommended' : ''
+                      }`}
+                      aria-pressed={active}
+                      onClick={() => setSelectedTag(tag)}
+                    >
+                      {tag}
+                      {isRecommended && (
+                        <span className="round-practice-rec">本轮重点</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+            {selectedTag ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary round-practice-btn"
+                  onClick={() => onStartPractice(selectedTag)}
+                >
+                  🎯 开始目标练习：{selectedTag}
+                </button>
+                <div className="round-practice-hint">
+                  {selectedTag === recommendedTag
+                    ? `只练这一个错：连续 ${PRACTICE_TARGET_STREAK} 手不再犯「${selectedTag}」即达成，可随时退出。`
+                    : `已改选「${selectedTag}」：连续 ${PRACTICE_TARGET_STREAK} 手不再犯「${selectedTag}」即达成，可随时退出。`}
+                </div>
+              </>
+            ) : (
+              <div className="round-practice-hint">
+                本轮无错误重点，保持当前打法即可。在上方选一个标签也可以开始目标练习。
+              </div>
+            )}
           </>
-        )}
-        {onStartPractice && !focus.tag && (
-          <div className="round-practice-hint">本轮无错误重点，保持当前打法即可。</div>
         )}
       </section>
 
@@ -103,7 +154,7 @@ export function RoundReport({ report, onStartPractice }) {
                     {item.wonButWrong && <span className="round-won-wrong">赢了但打错</span>}
                   </div>
                 </div>
-                <ReviewLayers layers={item.review} compact />
+                <ReviewLayers layers={item.review} bbAmount={bbAmount} compact />
               </article>
             ))}
           </div>
@@ -128,10 +179,12 @@ export function RoundReport({ report, onStartPractice }) {
           <div className="ev-tiles round-compare-tiles">
             <div className="ev-tile">
               <div className={`ev-tile-value ${comparison.curEvTotal >= 0 ? 'pos' : 'neg'}`}>
-                {fmtEvBb(comparison.curEvTotal)}
+                {withMoneyConversion(fmtEvBb(comparison.curEvTotal), comparison.curEvTotal, bbAmount)}
               </div>
               <div className="ev-tile-label">
-                本轮决策 EV（上轮 {fmtEvBb(comparison.prevEvTotal)} · {fmtDeltaBb(comparison.evDelta)}）
+                本轮决策 EV（上轮{' '}
+                {withMoneyConversion(fmtEvBb(comparison.prevEvTotal), comparison.prevEvTotal, bbAmount)}{' '}
+                · {withMoneyConversion(fmtDeltaBb(comparison.evDelta), comparison.evDelta, bbAmount)}）
               </div>
             </div>
             <div className="ev-tile">

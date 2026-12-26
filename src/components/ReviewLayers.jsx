@@ -1,4 +1,5 @@
 import { DISCLAIMER } from '../game/reference.js';
+import { withMoneyConversion } from '../game/money.js';
 
 function fmtEv(value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
@@ -26,7 +27,7 @@ function LayerShell({ index, title, origin, originLabel, children }) {
   );
 }
 
-export function ReviewLayers({ layers, compact = false }) {
+export function ReviewLayers({ layers, bbAmount, compact = false }) {
   if (!layers) return null;
   const { scene, decision, evCause, counter, baseline, fix, recorded } = layers;
   const evEstimate = recorded?.evEstimate;
@@ -91,10 +92,17 @@ export function ReviewLayers({ layers, compact = false }) {
           <div className="rv-ev-line">
             {evEstimate != null && (
               <span>
-                决策 EV <b className={evEstimate >= 0 ? 'pos' : 'neg'}>{fmtEv(evEstimate)}</b>
+                决策 EV{' '}
+                <b className={evEstimate >= 0 ? 'pos' : 'neg'}>
+                  {withMoneyConversion(fmtEv(evEstimate), evEstimate, bbAmount)}
+                </b>
               </span>
             )}
-            {evResult != null && <span>实际结果 {fmtResult(evResult)}</span>}
+            {evResult != null && (
+              <span>
+                实际结果 {withMoneyConversion(fmtResult(evResult), evResult, bbAmount)}
+              </span>
+            )}
           </div>
         )}
         {evCause.recordDirectionLine && (

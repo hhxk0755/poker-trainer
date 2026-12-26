@@ -11,6 +11,7 @@ import {
 } from './game/practice.js';
 import { buildHandRecord } from './storage/record.js';
 import { getAllHands, saveHand, closeRound } from './storage/db.js';
+import { loadBbAmount, saveBbAmount } from './game/money.js';
 import { ROUND_SIZE, getRoundState, getRoundHands, buildRoundReport } from './storage/rounds.js';
 import { SetupPanel } from './components/SetupPanel.jsx';
 import { Table } from './components/Table.jsx';
@@ -84,6 +85,7 @@ export default function App() {
     }
   });
   const [bgm, setBgm] = useState(loadBgmStyle);
+  const [bbAmount, setBbAmount] = useState(loadBbAmount);
   const [musicOpen, setMusicOpen] = useState(false);
   const [round, setRound] = useState({ roundIndex: 1, count: 0, closed: false, ready: false });
   const [roundReport, setRoundReport] = useState(null);
@@ -169,6 +171,7 @@ export default function App() {
   }, [musicOpen]);
 
   const toggleMute = () => setMutedState((m) => !m);
+  const onChangeBbAmount = (value) => setBbAmount(saveBbAmount(value));
 
   const resolveTarget = (target, tableSize = 6) => {
     const isSpec = target && typeof target === 'object' && !Array.isArray(target);
@@ -443,6 +446,7 @@ export default function App() {
   const roundReportModal = roundReport ? (
     <RoundReportModal
       report={roundReport}
+      bbAmount={bbAmount}
       onStartNext={onReportStartNext}
       onOpenStats={onReportOpenStats}
       onStartPractice={onReportStartPractice}
@@ -456,6 +460,7 @@ export default function App() {
         <>
           <div className="app setup-screen stats-screen">
             <StatsPanel
+              bbAmount={bbAmount}
               onBack={() => setScreen('setup')}
               onStartPractice={startPractice}
             />
@@ -475,6 +480,8 @@ export default function App() {
               startHand(config);
             }}
             onOpenStats={() => setScreen('stats')}
+            bbAmount={bbAmount}
+            onChangeBbAmount={onChangeBbAmount}
           />
         </div>
         {roundReportModal}
@@ -612,6 +619,7 @@ export default function App() {
           bubble={bubble}
           grade={handGrade}
           bigMistake={bigMistake}
+          bbAmount={bbAmount}
           onOpenReview={onOpenReview}
         />
       </main>
@@ -644,6 +652,7 @@ export default function App() {
           feedback={feedback}
           judgment={judgment}
           record={handRecord}
+          bbAmount={bbAmount}
           onNext={handleNextHand}
           onClose={onFeedbackClose}
           onCoach={() => setModal('coach')}

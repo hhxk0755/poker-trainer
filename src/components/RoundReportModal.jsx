@@ -1,6 +1,13 @@
 import { RoundReport } from './RoundReport.jsx';
 
-export function RoundReportModal({ report, onStartNext, onOpenStats, onClose, onStartPractice }) {
+export function RoundReportModal({
+  report,
+  bbAmount,
+  onStartNext,
+  onOpenStats,
+  onClose,
+  onStartPractice,
+}) {
   return (
     <div className="modal-backdrop">
       <div
@@ -9,7 +16,7 @@ export function RoundReportModal({ report, onStartNext, onOpenStats, onClose, on
         aria-modal="true"
         aria-label="轮次综合评估"
       >
-        <RoundReport report={report} onStartPractice={onStartPractice} />
+        <RoundReport report={report} bbAmount={bbAmount} onStartPractice={onStartPractice} />
         <div className="fb-actions">
           <button className="btn btn-ghost" onClick={onOpenStats}>
             看统计

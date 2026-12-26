@@ -2,9 +2,20 @@ import { Card } from './Card.jsx';
 import { OPPONENTS } from '../game/opponents.js';
 import { fmtBb } from '../game/engine.js';
 
-export function Seat({ player, slot, isDealer, isActing, winner, showBet }) {
+export function Seat({
+  player,
+  slot,
+  isDealer,
+  isActing,
+  winner,
+  showBet,
+  onSelect,
+  selected,
+  selectLabel,
+}) {
   const opp = player.type ? OPPONENTS[player.type] : null;
   const showCards = player.isHero || player.revealed;
+  const interactive = typeof onSelect === 'function';
   const className = [
     'seat',
     `slot-${slot}`,
@@ -13,12 +24,31 @@ export function Seat({ player, slot, isDealer, isActing, winner, showBet }) {
     player.allIn ? 'allin' : '',
     isActing ? 'acting' : '',
     winner ? 'winner' : '',
+    interactive ? 'tappable' : '',
+    selected ? 'selected' : '',
   ]
     .filter(Boolean)
     .join(' ');
 
+  const onKeyDown = (e) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onSelect?.();
+    }
+  };
+
   return (
-    <div className={className}>
+    <div
+      className={className}
+      role={interactive ? 'button' : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      onClick={interactive ? onSelect : undefined}
+      onKeyDown={interactive ? onKeyDown : undefined}
+      aria-label={selectLabel}
+      aria-pressed={interactive ? !!selected : undefined}
+      title={selectLabel}
+    >
       {isDealer && <span className="dealer-btn">D</span>}
       <div className="seat-cards">
         {player.hole.map((c, i) => (
