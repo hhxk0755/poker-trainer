@@ -19,7 +19,7 @@ export function RoundReportModal({
         <RoundReport report={report} bbAmount={bbAmount} onStartPractice={onStartPractice} />
         <div className="fb-actions">
           <button className="btn btn-ghost" onClick={onOpenStats}>
-            看统计
+            📒 我的手牌记录
           </button>
           <button className="btn btn-primary" onClick={onStartNext}>
             开始下一轮

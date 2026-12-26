@@ -44,6 +44,8 @@ export function FeedbackModal({
 }) {
   const fb = feedback;
   const [plainMode, setPlainMode] = useState(loadPlainMode);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [practiceOpen, setPracticeOpen] = useState(false);
   const togglePlainMode = () => {
     const next = !plainMode;
     setPlainMode(next);
@@ -227,26 +229,47 @@ export function FeedbackModal({
           </div>
           <span className="fb-tag-value">{fb.tag ? fb.tag : '本手无标签'}</span>
         </div>
+          </>
+        )}
 
         {layers && (
           <div className="fb-review">
-            <div className="fb-label fb-review-title">六层复盘 · 方向 / EV 归因 / 修正</div>
-            <ReviewLayers layers={layers} bbAmount={bbAmount} />
+            <button
+              type="button"
+              className="fb-collapse-btn"
+              aria-expanded={reviewOpen}
+              onClick={() => setReviewOpen((open) => !open)}
+            >
+              <span className="fb-collapse-title">六层复盘 · 方向 / EV 归因 / 修正</span>
+              <span className="fb-collapse-caret">{reviewOpen ? '收起 ▾' : '展开 ▸'}</span>
+            </button>
+            {reviewOpen && <ReviewLayers layers={layers} bbAmount={bbAmount} />}
           </div>
-        )}
-          </>
         )}
 
         {onCoach && (
           <button type="button" className="btn btn-ghost fb-coach-btn" onClick={onCoach}>
-            教练这手会怎么打
+            教练路线 · 教练这手会怎么打
           </button>
         )}
-        <PracticeEntry
-          source={practiceSource}
-          title="针对训练"
-          onStartPractice={onStartPractice}
-        />
+        <div className="fb-more">
+          <button
+            type="button"
+            className="fb-collapse-btn"
+            aria-expanded={practiceOpen}
+            onClick={() => setPracticeOpen((open) => !open)}
+          >
+            <span className="fb-collapse-title">🎯 针对训练</span>
+            <span className="fb-collapse-caret">{practiceOpen ? '收起 ▾' : '展开 ▸'}</span>
+          </button>
+          {practiceOpen && (
+            <PracticeEntry
+              source={practiceSource}
+              title="针对训练"
+              onStartPractice={onStartPractice}
+            />
+          )}
+        </div>
         <div className="fb-actions">
           <button className="btn btn-ghost" onClick={onClose}>
             关闭，看牌桌

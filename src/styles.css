@@ -4202,7 +4202,8 @@ textarea {
   border-radius: 11px;
   border: 2px solid rgba(224, 90, 90, 0.95);
   background: linear-gradient(160deg, rgba(74, 18, 18, 0.97), rgba(24, 8, 8, 0.97));
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(242, 193, 78, 0.28) inset;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), 0 0 16px rgba(224, 90, 90, 0.32),
+    0 0 0 1px rgba(242, 193, 78, 0.28) inset;
   color: #ffd7d7;
   cursor: pointer;
   font-family: inherit;
@@ -4903,5 +4904,228 @@ textarea {
 
   .log-scroll {
     max-height: 58px;
+  }
+}
+
+/* ---------- 轮到你提示横幅 ---------- */
+
+.turn-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 9px;
+  border-radius: 11px;
+  border: 1.5px solid rgba(242, 193, 78, 0.75);
+  background: linear-gradient(90deg, rgba(242, 193, 78, 0.24), rgba(242, 193, 78, 0.1));
+  box-shadow: 0 0 0 1px rgba(242, 193, 78, 0.12) inset, 0 0 14px rgba(242, 193, 78, 0.16);
+  animation: turn-banner-pulse 1.5s ease-in-out infinite;
+}
+
+.turn-banner .turn-tag {
+  font-size: 12px;
+  padding: 2px 9px;
+}
+
+.turn-banner-pot {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #e9f3ee;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.turn-banner .need-call {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #ffe6a3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.turn-banner-note {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #b9d8ca;
+  white-space: nowrap;
+}
+
+@keyframes turn-banner-pulse {
+  0%,
+  100% {
+    border-color: rgba(242, 193, 78, 0.65);
+    box-shadow: 0 0 0 1px rgba(242, 193, 78, 0.1) inset, 0 0 8px rgba(242, 193, 78, 0.12);
+  }
+  50% {
+    border-color: rgba(242, 193, 78, 1);
+    box-shadow: 0 0 0 1px rgba(242, 193, 78, 0.22) inset, 0 0 18px rgba(242, 193, 78, 0.32);
+  }
+}
+
+/* ---------- 复盘内容分层折叠 ---------- */
+
+.fb-collapse-btn {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cfe6dc;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+}
+
+.fb-collapse-btn[aria-expanded='true'] {
+  border-color: rgba(242, 193, 78, 0.45);
+  background: rgba(242, 193, 78, 0.1);
+  color: #ffe6a3;
+}
+
+.fb-collapse-btn:active {
+  transform: translateY(1px);
+}
+
+.fb-collapse-title {
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.fb-collapse-caret {
+  flex: none;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffe6a3;
+  white-space: nowrap;
+}
+
+.fb-more {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+/* ---------- 我的手牌记录入口 ---------- */
+
+.setup-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.setup-head-row h1 {
+  margin: 0;
+}
+
+.setup-records-top {
+  flex: none;
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(242, 193, 78, 0.55);
+  background: rgba(242, 193, 78, 0.12);
+  color: #ffe6a3;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.setup-records-top:active {
+  transform: translateY(1px);
+}
+
+.setup-records-btn {
+  border-color: rgba(242, 193, 78, 0.42);
+  background: rgba(242, 193, 78, 0.1);
+  color: #ffe6a3;
+}
+
+.round-record-btn {
+  flex: none;
+  min-height: 24px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(110, 231, 183, 0.5);
+  background: rgba(110, 231, 183, 0.12);
+  color: #b9f7df;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.round-record-btn:active {
+  transform: translateY(1px);
+}
+
+.stats-records-entry {
+  border-color: rgba(242, 193, 78, 0.35);
+  background: linear-gradient(150deg, rgba(242, 193, 78, 0.12), rgba(42, 163, 107, 0.08));
+}
+
+.stats-records-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stats-records-title {
+  font-size: 15px;
+  font-weight: 900;
+  color: #ffe6a3;
+  letter-spacing: 0.02em;
+}
+
+.stats-records-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #b9d8ca;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-records-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stats-records-link {
+  flex: 1 1 120px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 193, 78, 0.45);
+  background: rgba(242, 193, 78, 0.12);
+  color: #ffe6a3;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.stats-records-link:active {
+  transform: translateY(1px);
+}
+
+@media (max-height: 700px) {
+  .turn-banner {
+    padding: 4px 8px;
+  }
+
+  .round-record-btn {
+    min-height: 22px;
   }
 }

@@ -76,13 +76,13 @@ export function ActionBar({
 
   return (
     <div className="action-bar">
-      <div className="action-hint">
+      <div className="turn-banner" role="status" aria-live="polite">
         <span className="turn-tag">轮到你</span>
-        <span>底池 {fmtBb(pot)}bb</span>
+        <span className="turn-banner-pot">底池 {fmtBb(pot)}bb</span>
         {legal.toCall > 0 ? (
           <span className="need-call">需跟 {fmtBb(legal.callAmount)}bb</span>
         ) : (
-          <span>无人下注</span>
+          <span className="turn-banner-note">无人下注 · 可过牌</span>
         )}
       </div>
       {legal.canRaise && presets.length > 0 && (

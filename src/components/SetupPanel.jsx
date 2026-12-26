@@ -54,7 +54,17 @@ export function SetupPanel({
   return (
     <div className="setup">
       <div className="setup-head">
-        <h1>扑克训练器</h1>
+        <div className="setup-head-row">
+          <h1>扑克训练器</h1>
+          <button
+            type="button"
+            className="setup-records-top"
+            onClick={onOpenStats}
+            title="打开我的手牌记录（统计 / 错题本 / 轮次 / 导出）"
+          >
+            📒 我的手牌记录
+          </button>
+        </div>
         <p>{tableSize}-max 方向训练 · 每手自动评估，复盘时判断可选</p>
       </div>
 
@@ -194,8 +204,8 @@ export function SetupPanel({
         <button className="btn btn-primary btn-block btn-xl" onClick={onStart}>
           发牌 · 开始一手
         </button>
-        <button className="btn btn-ghost btn-block" onClick={onOpenStats}>
-          查看统计 · 导出
+        <button className="btn btn-ghost btn-block setup-records-btn" onClick={onOpenStats}>
+          📒 我的手牌记录 · 统计 / 错题本 / 导出
         </button>
       </div>
     </div>

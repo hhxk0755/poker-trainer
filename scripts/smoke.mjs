@@ -2953,3 +2953,155 @@ assert.equal(
     'OK table counter/hand reference + money conversion + right-line + collapsible log + focus picker + quick judgment checks',
   );
 }
+
+/* ---------- 体验修复：设置持久化 / 轮到你提示 / 复盘分层 / 徽章去重 / 手牌记录入口 ---------- */
+
+{
+  const fsMod = await import('node:fs');
+  const readSrc = (rel) => fsMod.readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+  const {
+    CONFIG_KEY,
+    DEFAULT_CONFIG,
+    normalizeConfig,
+    loadConfig,
+    saveConfig,
+  } = await import('../src/game/config.js');
+
+  assert.equal(CONFIG_KEY, 'poker-trainer-config', 'config storage key');
+  assert.deepEqual(DEFAULT_CONFIG, {
+    heroSeat: 'random',
+    stackDepth: 100,
+    opponentStyle: 'mix',
+    tableSize: 6,
+  });
+  assert.deepEqual(normalizeConfig(null), DEFAULT_CONFIG, 'null config falls back to defaults');
+  assert.deepEqual(
+    normalizeConfig({ tableSize: 8, heroSeat: 'UTG+1', stackDepth: 200, opponentStyle: 'fish' }),
+    { heroSeat: 'UTG+1', stackDepth: 200, opponentStyle: 'fish', tableSize: 8 },
+    'valid config normalized',
+  );
+  assert.equal(
+    normalizeConfig({ tableSize: 6, heroSeat: 'UTG+1' }).heroSeat,
+    'random',
+    'seat invalid for table size falls back to random',
+  );
+  assert.equal(normalizeConfig({ tableSize: 7 }).tableSize, 6, 'invalid table size falls back');
+  assert.equal(normalizeConfig({ stackDepth: 75 }).stackDepth, 100, 'invalid stack depth falls back');
+  assert.equal(normalizeConfig({ opponentStyle: 'bogus' }).opponentStyle, 'mix', 'invalid opponent style falls back');
+  assert.deepEqual(normalizeConfig('oops'), DEFAULT_CONFIG, 'non-object config falls back');
+
+  assert.deepEqual(loadConfig(), DEFAULT_CONFIG, 'node without localStorage returns defaults');
+
+  const prevDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const mem = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+    },
+    configurable: true,
+    writable: true,
+  });
+  try {
+    assert.deepEqual(loadConfig(), DEFAULT_CONFIG, 'missing saved config returns defaults');
+    saveConfig({ tableSize: 8, heroSeat: 'CO', stackDepth: 50, opponentStyle: 'fish' });
+    assert.deepEqual(
+      loadConfig(),
+      { heroSeat: 'CO', stackDepth: 50, opponentStyle: 'fish', tableSize: 8 },
+      'saved config is restored on next load',
+    );
+    mem.set(CONFIG_KEY, '{bad json');
+    assert.deepEqual(loadConfig(), DEFAULT_CONFIG, 'corrupt JSON falls back to defaults');
+    mem.set(
+      CONFIG_KEY,
+      JSON.stringify({ tableSize: 8, stackDepth: 75, opponentStyle: 'bogus', heroSeat: 'UTG+1' }),
+    );
+    assert.deepEqual(
+      loadConfig(),
+      { heroSeat: 'UTG+1', stackDepth: 100, opponentStyle: 'mix', tableSize: 8 },
+      'invalid fields fall back individually',
+    );
+  } finally {
+    if (prevDesc) Object.defineProperty(globalThis, 'localStorage', prevDesc);
+    else delete globalThis.localStorage;
+  }
+
+  const appSrc = readSrc('../src/App.jsx');
+  assert.ok(appSrc.includes("from './game/config.js'"), 'app imports config helpers');
+  assert.ok(appSrc.includes('useState(loadConfig)'), 'app restores config on load');
+  assert.ok(appSrc.includes('saveConfig(config)'), 'app persists config changes');
+
+  const actionBarSrc = readSrc('../src/components/ActionBar.jsx');
+  assert.ok(actionBarSrc.includes('turn-banner'), 'turn banner markup');
+  assert.ok(actionBarSrc.includes('aria-live="polite"'), 'turn banner is announced politely');
+  assert.ok(actionBarSrc.includes('turn-banner-pot'), 'turn banner shows pot');
+  assert.ok(actionBarSrc.includes('need-call'), 'turn banner shows call amount');
+  assert.ok(actionBarSrc.includes('turn-banner-note'), 'turn banner handles check option');
+
+  const feedbackModalSrc = readSrc('../src/components/FeedbackModal.jsx');
+  assert.ok(
+    feedbackModalSrc.includes('const [reviewOpen, setReviewOpen] = useState(false)'),
+    'six-layer review collapses by default',
+  );
+  assert.ok(
+    feedbackModalSrc.includes('const [practiceOpen, setPracticeOpen] = useState(false)'),
+    'practice entry collapses by default',
+  );
+  assert.ok(feedbackModalSrc.includes('fb-collapse-btn'), 'collapse controls use shared class');
+  assert.ok(feedbackModalSrc.includes('aria-expanded={reviewOpen}'), 'review toggle exposes expanded state');
+  assert.ok(feedbackModalSrc.includes('{reviewOpen && <ReviewLayers'), 'review layers render only when expanded');
+  assert.ok(feedbackModalSrc.includes('{practiceOpen && ('), 'practice entry renders only when expanded');
+  assert.ok(feedbackModalSrc.includes('六层复盘'), 'review collapse label');
+  assert.ok(feedbackModalSrc.includes('教练路线'), 'coach route remains a button');
+
+  const tableSrc = readSrc('../src/components/Table.jsx');
+  assert.ok(
+    /grade\s*&&\s*!bigMistake/.test(tableSrc),
+    'hand grade badge is hidden when big mistake badge shows',
+  );
+  assert.ok(tableSrc.includes('big-mistake-badge'), 'big mistake badge still renders');
+
+  const setupSrc = readSrc('../src/components/SetupPanel.jsx');
+  assert.ok(setupSrc.includes('我的手牌记录'), 'setup has records entry');
+  assert.ok(setupSrc.includes('setup-records-top'), 'setup header has top records button');
+  assert.ok(setupSrc.includes('setup-records-btn'), 'setup footer has records button');
+
+  const statsPanelSrc = readSrc('../src/components/StatsPanel.jsx');
+  assert.ok(statsPanelSrc.includes('stats-records-entry'), 'stats page has prominent records entry');
+  assert.ok(statsPanelSrc.includes('我的手牌记录'), 'stats records entry label');
+  assert.ok(statsPanelSrc.includes("setTab('mistakes')"), 'stats records entry links to mistake book');
+  assert.ok(statsPanelSrc.includes("setTab('rounds')"), 'stats records entry links to rounds');
+
+  const roundModalSrc = readSrc('../src/components/RoundReportModal.jsx');
+  assert.ok(roundModalSrc.includes('我的手牌记录'), 'round report modal links to records');
+
+  assert.ok(appSrc.includes('round-record-btn'), 'table topbar has records entry');
+  assert.ok(appSrc.includes('aria-label="我的手牌记录"'), 'table records entry accessible name');
+  assert.ok(appSrc.includes('openRecords'), 'app opens records view');
+
+  const cssSrc = readSrc('../src/styles.css');
+  for (const selector of [
+    '.turn-banner',
+    '.turn-banner-pot',
+    '.turn-banner-note',
+    'turn-banner-pulse',
+    '.fb-collapse-btn',
+    '.fb-collapse-title',
+    '.fb-collapse-caret',
+    '.fb-more',
+    '.setup-head-row',
+    '.setup-records-top',
+    '.setup-records-btn',
+    '.round-record-btn',
+    '.stats-records-entry',
+    '.stats-records-link',
+  ]) {
+    assert.ok(cssSrc.includes(selector), `styles contains ${selector}`);
+  }
+
+  console.log(
+    'OK UX fixes: config persistence + turn banner + layered feedback + single badge + records entries checks',
+  );
+}

@@ -162,6 +162,32 @@ export function StatsPanel({ onBack, onStartPractice, bbAmount }) {
 
       {status === 'ready' && tab === 'stats' && (
         <>
+          <section className="stats-card stats-records-entry">
+            <div className="stats-records-head">
+              <div>
+                <div className="stats-records-title">📒 我的手牌记录</div>
+                <div className="stats-records-sub">
+                  已存档 {stats.total} 手 · 错题 {mistakeCount} 手 · 完成 {completedRounds.length} 轮
+                </div>
+              </div>
+              <div className="stats-records-links">
+                <button
+                  type="button"
+                  className="stats-records-link"
+                  onClick={() => setTab('mistakes')}
+                >
+                  错题本{mistakeCount > 0 ? ` · ${mistakeCount}` : ''} →
+                </button>
+                <button
+                  type="button"
+                  className="stats-records-link"
+                  onClick={() => setTab('rounds')}
+                >
+                  轮次评估{completedRounds.length > 0 ? ` · ${completedRounds.length}` : ''} →
+                </button>
+              </div>
+            </div>
+          </section>
           <section className="stats-card stats-summary">
             <div>
               <div className="stats-total">{stats.total}</div>

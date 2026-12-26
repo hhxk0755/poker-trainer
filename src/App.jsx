@@ -12,6 +12,7 @@ import {
 import { buildHandRecord } from './storage/record.js';
 import { getAllHands, saveHand, closeRound } from './storage/db.js';
 import { loadBbAmount, saveBbAmount } from './game/money.js';
+import { loadConfig, saveConfig } from './game/config.js';
 import { ROUND_SIZE, getRoundState, getRoundHands, buildRoundReport } from './storage/rounds.js';
 import { SetupPanel } from './components/SetupPanel.jsx';
 import { Table } from './components/Table.jsx';
@@ -64,12 +65,7 @@ async function loadReportForRound(roundIndex) {
 }
 
 export default function App() {
-  const [config, setConfig] = useState({
-    heroSeat: 'random',
-    stackDepth: 100,
-    opponentStyle: 'mix',
-    tableSize: 6,
-  });
+  const [config, setConfig] = useState(loadConfig);
   const [screen, setScreen] = useState('setup');
   const [game, setGame] = useState(null);
   const [modal, setModal] = useState('none');
@@ -129,6 +125,10 @@ export default function App() {
       /* ignore */
     }
   }, [bgm]);
+
+  useEffect(() => {
+    saveConfig(config);
+  }, [config]);
 
   /* 首次用户手势后解锁 AudioContext，保证 BGM 可以启动 */
   useEffect(() => {
@@ -435,12 +435,12 @@ export default function App() {
     startPractice(focusTag);
   };
 
-  const onReportOpenStats = () => {
+  const openRecords = () => {
     setRoundReport(null);
     setGame(null);
-    setScreen('stats');
     setModal('none');
     setPractice(null);
+    setScreen('stats');
   };
 
   const roundReportModal = roundReport ? (
@@ -448,7 +448,7 @@ export default function App() {
       report={roundReport}
       bbAmount={bbAmount}
       onStartNext={onReportStartNext}
-      onOpenStats={onReportOpenStats}
+      onOpenStats={openRecords}
       onStartPractice={onReportStartPractice}
       onClose={() => setRoundReport(null)}
     />
@@ -581,6 +581,15 @@ export default function App() {
               style={{ width: `${Math.min(100, Math.round((round.count / ROUND_SIZE) * 100))}%` }}
             />
           </div>
+          <button
+            type="button"
+            className="round-record-btn"
+            onClick={openRecords}
+            title="我的手牌记录（错题本 / 统计 / 轮次）"
+            aria-label="我的手牌记录"
+          >
+            记录
+          </button>
           <button
             type="button"
             className="round-assess-btn"

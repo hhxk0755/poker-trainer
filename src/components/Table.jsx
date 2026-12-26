@@ -60,7 +60,7 @@ export function Table({ game, bubble, grade, bigMistake, onOpenReview, bbAmount 
           {summarizeResult(game)}
         </div>
       )}
-      {game.phase === 'hand-over' && grade && (
+      {game.phase === 'hand-over' && grade && !bigMistake && (
         <div
           className={`hand-grade hand-grade-${grade.level}`}
           role="status"
