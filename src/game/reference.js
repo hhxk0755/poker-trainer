@@ -13,12 +13,18 @@ export const POSITIONS_BY_TABLE = {
   8: ['UTG', 'UTG+1', 'MP', 'HJ', 'CO', 'BTN', 'SB', 'BB'],
 };
 
+const HEADS_UP_POSITIONS = ['BTN/SB', 'BB'];
+
 export function normalizeTableSize(tableSize) {
-  return Number(tableSize) === 8 ? 8 : 6;
+  const n = Number(tableSize);
+  if (n === 2) return 2;
+  return n === 8 ? 8 : 6;
 }
 
 export function getPositions(tableSize) {
-  return POSITIONS_BY_TABLE[normalizeTableSize(tableSize)];
+  const t = normalizeTableSize(tableSize);
+  if (t === 2) return HEADS_UP_POSITIONS;
+  return POSITIONS_BY_TABLE[t];
 }
 
 /* ---------- 五类对手默认参数 ---------- */
@@ -102,7 +108,11 @@ export const TABLE_SIZE_ADJUST = {
 export const TABLE_SIZE_ADJUST_TEXT = '8-max 修正：VPIP×0.85、3bet×1.1（更偏价值）、Fold×1.05';
 
 export function getTableSizeAdjust(tableSize) {
-  return TABLE_SIZE_ADJUST[normalizeTableSize(tableSize)];
+  const t = normalizeTableSize(tableSize);
+  if (t === 2) {
+    return { tableSize: 2, label: '单挑', vpip: 1, threeBet: 1, fold: 1, notes: [] };
+  }
+  return TABLE_SIZE_ADJUST[t];
 }
 
 export function getOpponentParams(type, tableSize = 6) {
@@ -147,13 +157,35 @@ export const EARLY_POSITIONS = {
   8: ['UTG', 'UTG+1', 'MP'],
 };
 
+const HEADS_UP_POSITION_DIRECTIONS = { 'BTN/SB': 'widest', BB: 'defend' };
+const HEADS_UP_POSITION_VPIP_FACTORS = { 'BTN/SB': 1.15, BB: 1.0 };
+const HEADS_UP_PREFLOP_DIRECTIONS = {
+  'BTN/SB': {
+    direction: 'widest',
+    openFreq: 80,
+    openThreshold: 24,
+    sizing: '2.5bb',
+    note: '单挑按钮/小盲位：几乎全范围开池，翻后拥有位置',
+  },
+  BB: {
+    direction: 'defend',
+    openFreq: 60,
+    openThreshold: 28,
+    sizing: '3bb',
+    note: '单挑大盲：防守范围很宽，可用强牌 3-bet',
+  },
+};
+
 export function getPositionDirection(pos, tableSize = 6) {
   const t = normalizeTableSize(tableSize);
+  if (t === 2) return HEADS_UP_POSITION_DIRECTIONS[pos] || 'standard';
   return POSITION_DIRECTIONS[t][pos] || POSITION_DIRECTIONS[6][pos] || 'standard';
 }
 
 export function isEarlyPosition(pos, tableSize = 6) {
-  return EARLY_POSITIONS[normalizeTableSize(tableSize)].includes(pos);
+  const t = normalizeTableSize(tableSize);
+  if (t === 2) return false;
+  return EARLY_POSITIONS[t].includes(pos);
 }
 
 /* ---------- 对手位置系数（早位紧、后位宽） ---------- */
@@ -176,6 +208,7 @@ export const POSITION_FACTOR_TEXT = '位置系数：早位收紧（×0.8）、�
 
 export function getPositionVpipFactor(pos, tableSize = 6) {
   const t = normalizeTableSize(tableSize);
+  if (t === 2) return HEADS_UP_POSITION_VPIP_FACTORS[pos] ?? 1;
   return POSITION_VPIP_FACTORS[t][pos] ?? 1;
 }
 
@@ -204,6 +237,7 @@ export const PREFLOP_DIRECTIONS = {
 
 export function getPreflopDirection(pos, tableSize = 6) {
   const t = normalizeTableSize(tableSize);
+  if (t === 2) return HEADS_UP_PREFLOP_DIRECTIONS[pos] || null;
   return PREFLOP_DIRECTIONS[t][pos] || PREFLOP_DIRECTIONS[6][pos] || null;
 }
 
@@ -503,7 +537,11 @@ export const FEEDBACK_TEMPLATES = {
   sizing: ({ streetCn, what, amount, ratioText, advice, verdict }) =>
     `${streetCn}${what} ${amount}bb${ratioText ? `（约 ${ratioText}）` : ''}；参考尺度：${advice}，${verdict}。`,
   tableSize: (tableSize, text) =>
-    tableSize === 8 ? `${text}（${DISCLAIMER}）` : '6-max 桌型：无额外修正系数',
+    tableSize === 2
+      ? '单挑（Heads-up）：无额外修正系数'
+      : tableSize === 8
+        ? `${text}（${DISCLAIMER}）`
+        : '6-max 桌型：无额外修正系数',
   reasons: {
     earlyLooseOpen: ({ pos, strength, threshold }) =>
       `因为你在 ${pos} 属于早位，参考方向要求开池范围更紧；这手牌强度约 ${strength}，低于 ${pos} 的开池门槛 ${threshold}，属于放宽开池。`,

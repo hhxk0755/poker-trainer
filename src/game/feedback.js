@@ -196,6 +196,7 @@ function pickPostflopDir(hh, exploitDir) {
 
 function heroInPosition(heroSeat, oppSeat, n) {
   if (n <= 0 || oppSeat == null) return false;
+  if (n === 2) return heroSeat === 0;
   const order = (idx) => (idx - (n - 2) + n) % n;
   return order(heroSeat) > order(oppSeat);
 }

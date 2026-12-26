@@ -1,4 +1,5 @@
 import { withMoneyConversion } from '../game/money.js';
+import { AiCoachCard } from './AiCoachCard.jsx';
 
 function fmtNet(value) {
   const v = Math.round((Number(value) || 0) * 100) / 100;
@@ -12,6 +13,9 @@ export function SessionSettlementModal({
   bbAmount,
   onRestart,
   onOpenStats,
+  coach,
+  coachEnabled,
+  onRequestCoach,
 }) {
   if (!settlement) return null;
   const {
@@ -110,6 +114,17 @@ export function SessionSettlementModal({
             本轮重点只作评估提示，不改发牌。
           </div>
         </section>
+
+        {report && coachEnabled && (
+          <section className="settlement-section settlement-coach">
+            <AiCoachCard
+              coach={coach}
+              coachEnabled={coachEnabled}
+              onRequest={onRequestCoach}
+              title="AI 教练 · 本轮盲评"
+            />
+          </section>
+        )}
 
         <div className="fb-actions">
           <button type="button" className="btn btn-ghost" onClick={onOpenStats}>

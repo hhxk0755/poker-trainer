@@ -38,6 +38,7 @@ export function Table({ game, bubble, grade, bigMistake, onOpenReview, bbAmount 
     activePlayer && !activeIsHero ? getCounterCard(activePlayer.type) : null;
   const activeOppName =
     (activePlayer && (OPPONENTS[activePlayer.type]?.name || activeCounter?.name)) || '对手';
+  const activeOppLabel = activePlayer?.isAI ? `AI ${activeOppName}` : activeOppName;
   const activeMentality =
     activePlayer && !activeIsHero ? getStackMentality(activePlayer.stack) : null;
 
@@ -122,13 +123,14 @@ export function Table({ game, bubble, grade, bigMistake, onOpenReview, bbAmount 
       {slots.map((slot) => {
         const seatIdx = (game.heroSeat + slot) % n;
         const p = game.players[seatIdx];
-        const oppName = p.type ? OPPONENTS[p.type]?.name || p.type : '对手';
+        const typeName = p.type ? OPPONENTS[p.type]?.name || p.type : '对手';
+        const oppName = p.isAI ? `AI ${typeName}` : typeName;
         return (
           <Seat
             key={`${game.handId}-${seatIdx}`}
             player={p}
             slot={slot}
-            isDealer={p.position === 'BTN'}
+            isDealer={p.position === 'BTN' || p.position === 'BTN/SB'}
             isActing={game.phase === 'betting' && game.actor === seatIdx}
             winner={winnerBySeat[seatIdx]}
             showBet={showBet}
@@ -148,12 +150,12 @@ export function Table({ game, bubble, grade, bigMistake, onOpenReview, bbAmount 
           <section
             className={`table-popover ${activeIsHero ? 'hero' : 'opp'}`}
             role="dialog"
-            aria-label={activeIsHero ? '手牌参考强度' : `${activeOppName}对策卡摘要`}
+            aria-label={activeIsHero ? '手牌参考强度' : `${activeOppLabel}对策卡摘要`}
           >
             <div className="table-popover-head">
               <div className="table-popover-heading">
                 <div className="table-popover-kicker">
-                  {activePlayer.position} · {activeIsHero ? '你的手牌' : activeOppName}
+                  {activePlayer.position} · {activeIsHero ? '你的手牌' : activeOppLabel}
                   {!activeIsHero && activeCounter ? ` · ${activeCounter.roleLabel}` : ''}
                 </div>
                 <div className="table-popover-title">

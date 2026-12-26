@@ -7,6 +7,9 @@ export function RoundReportModal({
   onOpenStats,
   onClose,
   onStartPractice,
+  coach,
+  coachEnabled,
+  onRequestCoach,
 }) {
   return (
     <div className="modal-backdrop">
@@ -16,7 +19,14 @@ export function RoundReportModal({
         aria-modal="true"
         aria-label="轮次综合评估"
       >
-        <RoundReport report={report} bbAmount={bbAmount} onStartPractice={onStartPractice} />
+        <RoundReport
+          report={report}
+          bbAmount={bbAmount}
+          onStartPractice={onStartPractice}
+          coach={coach}
+          coachEnabled={coachEnabled}
+          onRequestCoach={onRequestCoach}
+        />
         <div className="fb-actions">
           <button className="btn btn-ghost" onClick={onOpenStats}>
             📒 我的手牌记录

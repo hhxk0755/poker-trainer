@@ -3687,3 +3687,1529 @@ assert.equal(
     'OK real chips / opponent stack mentality / training modes checks',
   );
 }
+
+/* ---------- 新增：AI 对手 / AI 教练配置 + 单挑（Heads-up）规则 ---------- */
+
+{
+  const configMod = await import('../src/game/config.js');
+  const refMod = await import('../src/game/reference.js');
+  const engineMod = await import('../src/game/engine.js');
+  const chipsMod = await import('../src/game/chips.js');
+  const feedbackMod = await import('../src/game/feedback.js');
+
+  assert.equal(configMod.DEFAULT_AI_ROLE, 'pro');
+  assert.equal(configMod.DEFAULT_AI_SEAT, 'BTN');
+  assert.equal(configMod.normalizeAiRole('fish'), 'fish');
+  assert.equal(configMod.normalizeAiRole('bogus'), 'pro');
+
+  const legacyCfg = configMod.normalizeConfig({
+    tableSize: 8,
+    heroSeat: 'CO',
+    stackDepth: 200,
+    opponentStyle: 'fish',
+  });
+  assert.deepEqual(Object.keys(legacyCfg).sort(), [
+    'heroSeat',
+    'opponentStyle',
+    'stackDepth',
+    'tableSize',
+  ]);
+  assert.equal(legacyCfg.aiOpponentEnabled, undefined);
+
+  const offAi = configMod.resolveAiSettings({ tableSize: 8, aiHeadsUp: true });
+  assert.equal(offAi.enabled, false);
+  assert.equal(offAi.headsUp, false);
+  assert.equal(offAi.tableSize, 8);
+  assert.equal(offAi.coachEnabled, false, 'coach defaults off when AI opponent is off');
+
+  const multiCfg = configMod.normalizeConfig({
+    tableSize: 6,
+    heroSeat: 'UTG',
+    aiOpponentEnabled: true,
+    aiRole: 'fish',
+    aiSeat: 'BTN',
+    aiHeadsUp: false,
+  });
+  assert.equal(multiCfg.aiOpponentEnabled, true);
+  assert.equal(multiCfg.aiRole, 'fish');
+  assert.equal(multiCfg.aiSeat, 'BTN');
+  assert.equal(multiCfg.aiHeadsUp, false);
+  assert.equal(multiCfg.coachEnabled, true, 'coach defaults on when AI opponent is enabled');
+  const multiAi = configMod.resolveAiSettings(multiCfg);
+  assert.deepEqual(
+    {
+      enabled: multiAi.enabled,
+      role: multiAi.role,
+      seat: multiAi.seat,
+      headsUp: multiAi.headsUp,
+      tableSize: multiAi.tableSize,
+      coachEnabled: multiAi.coachEnabled,
+    },
+    {
+      enabled: true,
+      role: 'fish',
+      seat: 'BTN',
+      headsUp: false,
+      tableSize: 6,
+      coachEnabled: true,
+    },
+  );
+
+  const conflictCfg = configMod.normalizeConfig({
+    tableSize: 6,
+    heroSeat: 'BTN',
+    aiOpponentEnabled: true,
+    aiSeat: 'BTN',
+  });
+  assert.notEqual(conflictCfg.aiSeat, 'BTN', 'AI seat avoids hero seat');
+  assert.ok(refMod.getPositions(6).includes(conflictCfg.aiSeat));
+
+  const huCfg = configMod.normalizeConfig({
+    tableSize: 8,
+    heroSeat: 'BTN/SB',
+    aiOpponentEnabled: true,
+    aiRole: 'pro',
+    aiSeat: 'BB',
+    aiHeadsUp: true,
+  });
+  assert.equal(huCfg.tableSize, 8, 'stored base table size stays 6/8');
+  assert.equal(huCfg.heroSeat, 'BTN/SB');
+  assert.equal(huCfg.aiHeadsUp, true);
+  assert.equal(huCfg.aiSeat, 'BB');
+  const huAi = configMod.resolveAiSettings(huCfg);
+  assert.equal(huAi.enabled, true);
+  assert.equal(huAi.headsUp, true);
+  assert.equal(huAi.baseTableSize, 8);
+  assert.equal(huAi.tableSize, 2);
+  assert.equal(huAi.seat, 'BB');
+  assert.equal(huAi.coachEnabled, true);
+
+  const huAuto = configMod.resolveAiSettings({
+    tableSize: 6,
+    heroSeat: 'BB',
+    aiOpponentEnabled: true,
+    aiHeadsUp: true,
+    aiSeat: 'UTG',
+  });
+  assert.equal(huAuto.tableSize, 2);
+  assert.equal(huAuto.seat, 'BTN/SB', 'heads-up AI takes the complementary seat');
+  assert.equal(
+    configMod.resolveAiSettings({ aiOpponentEnabled: true, coachEnabled: false }).coachEnabled,
+    false,
+  );
+
+  assert.deepEqual(refMod.getPositions(2), ['BTN/SB', 'BB']);
+  assert.equal(refMod.normalizeTableSize(2), 2);
+  const huAdj = refMod.getTableSizeAdjust(2);
+  assert.equal(huAdj.tableSize, 2);
+  assert.equal(huAdj.label, '单挑');
+  assert.equal(huAdj.vpip, 1);
+  assert.equal(huAdj.threeBet, 1);
+  assert.equal(huAdj.fold, 1);
+  assert.equal(huAdj.notes.length, 0);
+  assert.equal(refMod.getPositionDirection('BTN/SB', 2), 'widest');
+  assert.equal(refMod.getPositionDirection('BB', 2), 'defend');
+  assert.equal(refMod.getPositionVpipFactor('BTN/SB', 2), 1.15);
+  assert.equal(refMod.getPositionVpipFactor('BB', 2), 1);
+  assert.equal(refMod.getPreflopDirection('BTN/SB', 2).openFreq, 80);
+  assert.equal(refMod.getPreflopDirection('BB', 2).direction, 'defend');
+  assert.equal(refMod.getPreflopDirection('UTG', 2), null);
+  assert.equal(refMod.isEarlyPosition('BTN/SB', 2), false);
+  const huOpp = refMod.getOpponentParams('pro', 2);
+  assert.equal(huOpp.vpip, refMod.OPPONENT_DEFAULTS.pro.vpip);
+  assert.equal(huOpp.raise, refMod.OPPONENT_DEFAULTS.pro.raise);
+  assert.equal(huOpp.fold, refMod.OPPONENT_DEFAULTS.pro.fold);
+  assert.equal(
+    refMod.FEEDBACK_TEMPLATES.tableSize(2),
+    '单挑（Heads-up）：无额外修正系数',
+  );
+
+  const hu = engineMod.createHand({
+    heroSeat: 'BTN/SB',
+    stackDepth: 100,
+    tableSize: 6,
+    opponentStyle: 'mix',
+    aiEnabled: true,
+    aiRole: 'fish',
+    aiSeat: 'BB',
+    aiHeadsUp: true,
+  });
+  assert.equal(hu.players.length, 2);
+  assert.equal(hu.config.tableSize, 2);
+  assert.equal(hu.config.heroSeat, 'BTN/SB');
+  assert.equal(hu.config.aiEnabled, true);
+  assert.equal(hu.config.aiRole, 'fish');
+  assert.equal(hu.config.aiSeat, 'BB');
+  assert.equal(hu.config.aiHeadsUp, true);
+  assert.equal(hu.heroSeat, 0);
+  assert.equal(hu.players[0].position, 'BTN/SB');
+  assert.equal(hu.players[1].position, 'BB');
+  assert.equal(hu.players[1].isAI, true);
+  assert.equal(hu.players[1].type, 'fish');
+  assert.equal(hu.players[1].aiRole, 'fish');
+  assert.ok(!hu.players[0].isAI, 'hero is not marked as AI');
+  assert.equal(hu.players[0].stack, 99.5, 'heads-up SB posts 0.5bb');
+  assert.equal(hu.players[1].stack, 99, 'heads-up BB posts 1bb');
+  assert.equal(hu.actor, 0, 'BTN/SB acts first preflop heads-up');
+  assert.ok(hu.log.some((l) => String(l.text || '').includes('单挑')));
+
+  const huHeroBB = engineMod.createHand({
+    heroSeat: 'BB',
+    stackDepth: 100,
+    aiEnabled: true,
+    aiRole: 'calling-station',
+    aiHeadsUp: true,
+  });
+  assert.equal(huHeroBB.players.length, 2);
+  assert.equal(huHeroBB.heroSeat, 1);
+  assert.equal(huHeroBB.players[0].isAI, true);
+  assert.equal(huHeroBB.players[0].position, 'BTN/SB');
+  assert.equal(huHeroBB.players[0].type, 'calling-station');
+  assert.equal(huHeroBB.players[1].position, 'BB');
+  assert.equal(huHeroBB.config.aiSeat, 'BTN/SB');
+  assert.equal(huHeroBB.actor, 0, 'AI on BTN/SB acts first preflop');
+
+  const multi = engineMod.createHand({
+    heroSeat: 'UTG',
+    stackDepth: 100,
+    tableSize: 6,
+    opponentStyle: 'calling-station',
+    aiEnabled: true,
+    aiRole: 'tight-weak',
+    aiSeat: 'CO',
+  });
+  const multiAis = multi.players.filter((p) => p.isAI);
+  assert.equal(multiAis.length, 1);
+  assert.equal(multiAis[0].position, 'CO');
+  assert.equal(multiAis[0].type, 'tight-weak');
+  assert.equal(multiAis[0].aiRole, 'tight-weak');
+  assert.equal(multi.players.length, 6);
+  assert.ok(multi.players[0].isHero);
+  assert.ok(
+    multi.players
+      .filter((p) => !p.isHero && !p.isAI)
+      .every((p) => p.type === 'calling-station'),
+    'non-AI seats remain rule opponents',
+  );
+  assert.equal(multi.config.tableSize, 6);
+  assert.equal(multi.config.aiHeadsUp, false);
+  assert.equal(multi.config.aiSeat, 'CO');
+
+  const conflictHand = engineMod.createHand({
+    heroSeat: 'UTG',
+    stackDepth: 100,
+    tableSize: 6,
+    aiEnabled: true,
+    aiRole: 'pro',
+    aiSeat: 'UTG',
+  });
+  assert.equal(conflictHand.players.filter((p) => p.isAI).length, 1);
+  assert.equal(conflictHand.players[conflictHand.heroSeat].isAI, undefined);
+  assert.equal(conflictHand.config.aiSeat, 'HJ', 'conflicting AI seat falls back to another seat');
+
+  const legacyHand = createHand({ heroSeat: 'UTG', stackDepth: 100, tableSize: 6 });
+  assert.ok(legacyHand.players.every((p) => !('isAI' in p)), 'legacy players have no AI fields');
+  assert.ok(!('aiEnabled' in legacyHand.config), 'legacy config has no AI fields');
+
+  const aiTurn = engineMod.createHand({
+    heroSeat: 'BB',
+    stackDepth: 100,
+    tableSize: 6,
+    opponentStyle: 'calling-station',
+    aiEnabled: true,
+    aiRole: 'pro',
+    aiSeat: 'UTG',
+  });
+  assert.equal(aiTurn.actor, 0);
+  assert.equal(aiTurn.players[0].isAI, true);
+  assert.equal(aiTurn.players[0].position, 'UTG');
+  const aiLegal = legalActions(aiTurn);
+  assert.equal(aiLegal.toCall, 1);
+  assert.equal(aiLegal.canCheck, false);
+  assert.equal(aiLegal.canCall, true);
+  assert.equal(aiLegal.isRaise, true);
+  assert.equal(aiLegal.minRaiseTo, 2);
+  assert.equal(aiLegal.maxRaiseTo, 100);
+  assert.equal(engineMod.validateAction(aiTurn, { type: 'check' }), null);
+  assert.deepEqual(engineMod.validateAction(aiTurn, { type: 'call' }), { type: 'call' });
+  assert.deepEqual(engineMod.validateAction(aiTurn, 'call'), { type: 'call' });
+  assert.deepEqual(engineMod.validateAction(aiTurn, { action: 'raise', amount: 3 }), {
+    type: 'raise',
+    amount: 3,
+  });
+  assert.deepEqual(engineMod.validateAction(aiTurn, { type: 'raise', amount: 999 }), {
+    type: 'raise',
+    amount: 100,
+  });
+  assert.deepEqual(engineMod.validateAction(aiTurn, { type: 'raise', amount: -5 }), {
+    type: 'raise',
+    amount: 2,
+  });
+  assert.equal(engineMod.validateAction(aiTurn, { type: 'raise', amount: 'abc' }), null);
+  assert.equal(engineMod.validateAction(aiTurn, { type: 'bet', amount: 3 }), null);
+
+  const called = engineMod.stepAutoAction(aiTurn, { type: 'call' });
+  assert.notEqual(called, aiTurn);
+  assert.equal(aiTurn.players[0].stack, 100, 'original state not mutated');
+  assert.equal(called.players[0].stack, 99);
+  assert.equal(called.actor, 1);
+  assert.ok(called.log.some((l) => l.text.includes('UTG 跟注 1bb')));
+
+  const raised = engineMod.stepAutoAction(aiTurn, { action: 'raise', amount: 3 });
+  assert.equal(raised.players[0].stack, 97);
+  assert.equal(raised.currentBet, 3);
+  assert.equal(raised.actor, 1);
+
+  const invalidFallback = engineMod.stepAutoAction(aiTurn, { type: 'check' });
+  assert.notEqual(invalidFallback, aiTurn);
+  assert.ok(
+    invalidFallback.log.length > aiTurn.log.length,
+    'invalid AI action falls back to rule decision',
+  );
+  const heroOnlyTurn = createHand({ heroSeat: 'UTG', stackDepth: 100, tableSize: 6 });
+  assert.equal(
+    engineMod.stepAutoAction(heroOnlyTurn, { type: 'fold' }),
+    heroOnlyTurn,
+    'AI action cannot move for hero',
+  );
+
+  let huFlow = engineMod.createHand({
+    heroSeat: 'BTN/SB',
+    stackDepth: 100,
+    tableSize: 6,
+    aiEnabled: true,
+    aiRole: 'pro',
+    aiHeadsUp: true,
+  });
+  assert.equal(huFlow.actor, 0);
+  huFlow = heroAct(huFlow, { type: 'call' });
+  assert.equal(huFlow.actor, 1);
+  huFlow = engineMod.stepAutoAction(huFlow, { type: 'check' });
+  assert.equal(huFlow.street, 'flop');
+  assert.equal(huFlow.board.length, 3);
+  assert.equal(huFlow.actor, 1, 'BB acts first postflop heads-up');
+  const huPostLegal = legalActions(huFlow);
+  assert.equal(huPostLegal.isRaise, false);
+  assert.equal(huPostLegal.canCheck, true);
+  assert.deepEqual(engineMod.validateAction(huFlow, { type: 'bet', amount: 1 }), {
+    type: 'bet',
+    amount: 1,
+  });
+
+  const prevRandomHU = Math.random;
+  Math.random = () => 0.5;
+  try {
+    const huBtnOpen = engineMod.openRaiseSize('BTN/SB', 2);
+    const huBbOpen = engineMod.openRaiseSize('BB', 2);
+    assert.ok(huBtnOpen >= 2.5 && huBtnOpen <= 3.5);
+    assert.ok(huBbOpen >= 2.5 && huBbOpen <= 3.5);
+    assert.ok(huBtnOpen > huBbOpen, 'heads-up BTN/SB opens larger than BB');
+  } finally {
+    Math.random = prevRandomHU;
+  }
+
+  const carrySeats = chipsMod.buildCarrySeatsFromPlayers(multi.players);
+  assert.equal(carrySeats.length, 6);
+  assert.equal(carrySeats[2].isAI, true);
+  assert.equal(carrySeats[0].isAI, undefined);
+  const carriedAi = engineMod.createHand({
+    heroSeat: 'UTG',
+    stackDepth: 100,
+    tableSize: 6,
+    aiEnabled: true,
+    aiRole: 'pro',
+    aiSeat: 'BTN',
+    carrySeats,
+  });
+  const carriedAis = carriedAi.players.filter((p) => p.isAI);
+  assert.equal(carriedAis.length, 1);
+  assert.equal(carriedAis[0].position, 'BTN');
+  assert.equal(carriedAis[0].type, 'pro');
+  assert.equal(carriedAis[0].aiRole, 'pro');
+  assert.equal(carriedAi.config.aiSeat, 'BTN');
+
+  const huSession = chipsMod.createChipSession({ startingStack: 200, tableSize: 2 });
+  assert.equal(huSession.opponentsLeft, 1);
+  const huSynced = chipsMod.syncSessionFromPlayers(huSession, [
+    { seat: 0, isHero: true, stack: 250 },
+    { seat: 1, isAI: true, type: 'pro', stack: 0, out: true },
+  ]);
+  assert.equal(huSynced.handsPlayed, 1);
+  assert.equal(huSynced.opponentsLeft, 0);
+  assert.equal(huSynced.ended, true);
+  assert.equal(huSynced.endReason, chipsMod.SESSION_END_LAST_PLAYER);
+  assert.equal(huSynced.seats[1].isAI, true);
+
+  const huEnd = engineMod.stepAutoAction(huFlow, { type: 'fold' });
+  assert.equal(huEnd.phase, 'hand-over');
+  assert.equal(huEnd.handOverReason, 'fold');
+  const huFb = feedbackMod.buildFeedback(huEnd, '');
+  assert.equal(huFb.tableSize, 2);
+  assert.equal(huFb.tableSizeAdjust.label, '单挑');
+  assert.equal(huFb.tableSizeAdjust.text, '单挑（Heads-up）：无额外修正系数');
+  assert.equal(huFb.postflopPosition.inPosition, true);
+  assert.equal(huFb.mainOpponent.type, 'pro');
+
+  const huOop = {
+    ...huEnd,
+    heroSeat: 1,
+    players: [
+      { ...huEnd.players[1], seat: 0, position: 'BTN/SB', isHero: false },
+      { ...huEnd.players[0], seat: 1, position: 'BB', isHero: true },
+    ],
+    winners: [{ seat: 1, position: 'BB', amount: huEnd.potFinal, hand: null, reason: 'fold' }],
+  };
+  const huOopFb = feedbackMod.buildFeedback(huOop, '');
+  assert.equal(huOopFb.postflopPosition.inPosition, false, 'heads-up BB is out of position postflop');
+  assert.equal(huOopFb.postflopPosition.id, 'oop');
+
+  console.log('OK AI opponent / coach config + heads-up rules checks');
+}
+
+/* ---------- 新增：前端 Agent 客户端（动作归一化 / 盲评载荷 / 网络兜底） ---------- */
+
+{
+  const engineMod = await import('../src/game/engine.js');
+  const refMod = await import('../src/game/reference.js');
+  const agentMod = await import('../src/game/agent.js');
+
+  assert.equal(agentMod.AGENT_API_URL, '/api/agent');
+  assert.equal(agentMod.AGENT_TIMEOUT_MS, 9500);
+
+  const legalOpen = {
+    canCheck: false,
+    canCall: true,
+    canRaise: true,
+    minRaiseTo: 2,
+    maxRaiseTo: 50,
+    isRaise: true,
+  };
+  const legalPost = {
+    canCheck: true,
+    canCall: false,
+    canRaise: true,
+    minRaiseTo: 1,
+    maxRaiseTo: 50,
+    isRaise: false,
+  };
+  assert.deepEqual(agentMod.normalizeAgentAction('call', legalOpen), { type: 'call' });
+  assert.deepEqual(agentMod.normalizeAgentAction(' 弃牌 ', legalOpen), { type: 'fold' });
+  assert.equal(agentMod.normalizeAgentAction('check', legalOpen), null);
+  assert.deepEqual(agentMod.normalizeAgentAction('check', legalPost), { type: 'check' });
+  assert.deepEqual(agentMod.normalizeAgentAction({ action: 'raise', amount: 30 }, legalOpen), {
+    type: 'raise',
+    amount: 30,
+  });
+  assert.deepEqual(agentMod.normalizeAgentAction({ type: '加注', size: 12.5 }, legalOpen), {
+    type: 'raise',
+    amount: 12.5,
+  });
+  assert.deepEqual(agentMod.normalizeAgentAction({ action: 'bet', amount: 7 }, legalPost), {
+    type: 'bet',
+    amount: 7,
+  });
+  assert.deepEqual(agentMod.normalizeAgentAction({ action: 'raise', amount: 7 }, legalPost), {
+    type: 'bet',
+    amount: 7,
+  });
+  assert.deepEqual(agentMod.normalizeAgentAction({ action: { type: 'call' } }, legalOpen), {
+    type: 'call',
+  });
+  assert.deepEqual(
+    agentMod.normalizeAgentAction({ action: { action: 'raise', to: 999 } }, legalOpen),
+    { type: 'raise', amount: 50 },
+  );
+  assert.deepEqual(agentMod.normalizeAgentAction({ action: 'raise', amount: -5 }, legalOpen), {
+    type: 'raise',
+    amount: 2,
+  });
+  assert.equal(agentMod.normalizeAgentAction({ action: 'raise', amount: 'abc' }, legalOpen), null);
+  assert.equal(
+    agentMod.normalizeAgentAction({ action: 'raise', amount: 10 }, { ...legalOpen, canRaise: false }),
+    null,
+  );
+  assert.equal(agentMod.normalizeAgentAction({ action: 'raise', amount: Infinity }, legalOpen), null);
+  assert.equal(agentMod.normalizeAgentAction(null, legalOpen), null);
+  assert.equal(agentMod.normalizeAgentAction('call', null), null);
+
+  const aiTurn = engineMod.createHand({
+    heroSeat: 'BB',
+    stackDepth: 100,
+    tableSize: 6,
+    opponentStyle: 'calling-station',
+    aiEnabled: true,
+    aiRole: 'fish',
+    aiSeat: 'UTG',
+  });
+  const heroHole = aiTurn.players[aiTurn.heroSeat].hole.slice(0, 2);
+  const req = agentMod.buildOpponentRequest(aiTurn, 'fish');
+  assert.ok(req);
+  assert.equal(req.mode, 'opponent');
+  assert.equal(req.role, 'fish');
+  assert.equal(req.roleName, refMod.OPPONENT_DEFAULTS.fish.name);
+  assert.equal(req.roleProfile.vpip, refMod.OPPONENT_DEFAULTS.fish.vpip);
+  assert.equal(req.roleProfile.bluff, refMod.OPPONENT_DEFAULTS.fish.bluff);
+  assert.equal(req.tableSize, 6);
+  assert.equal(req.stackDepth, 100);
+  assert.equal(req.street, 'preflop');
+  assert.equal(req.pot, 1.5);
+  assert.equal(req.currentBet, 1);
+  assert.equal(req.actor.position, 'UTG');
+  assert.equal(req.actor.isAI, true);
+  assert.deepEqual(req.actor.hole, aiTurn.players[0].hole.slice(0, 2));
+  assert.equal(req.legal.toCall, 1);
+  assert.equal(req.legal.canCheck, false);
+  assert.equal(req.legal.canCall, true);
+  assert.equal(req.legal.canRaise, true);
+  assert.equal(req.legal.minRaiseTo, 2);
+  assert.equal(req.legal.maxRaiseTo, 100);
+  assert.equal(req.legal.isRaise, true);
+  assert.ok(Array.isArray(req.actionLine) && req.actionLine.length > 0);
+  assert.ok(
+    req.players.every((p) => !('hole' in p) && !('type' in p) && !('aiRole' in p)),
+    'opponent request hides every private hole card from players list',
+  );
+  const reqJson = JSON.stringify(req);
+  assert.ok(reqJson.includes(req.actor.hole[0]), 'AI sees its own hole cards');
+  for (const card of heroHole) {
+    assert.ok(!reqJson.includes(card), `opponent request hides hero private card ${card}`);
+  }
+
+  const heroTurn = engineMod.createHand({
+    heroSeat: 'UTG',
+    stackDepth: 100,
+    tableSize: 6,
+    opponentStyle: 'calling-station',
+  });
+  assert.equal(agentMod.buildOpponentRequest(heroTurn), null);
+  assert.equal(agentMod.buildOpponentRequest({ ...aiTurn, phase: 'hand-over' }), null);
+  assert.equal(
+    agentMod.buildOpponentRequest(aiTurn, 'not-a-role').role,
+    'fish',
+    'invalid role override falls back to AI seat role',
+  );
+  assert.equal(agentMod.buildOpponentRequest(aiTurn, 'pro').role, 'pro');
+
+  const allCards = [];
+  for (const r of '23456789TJQKA') {
+    for (const s of 'cdhs') allCards.push(`${r}${s}`);
+  }
+  const holeSet = new Set(heroTurn.players.flatMap((p) => p.hole || []));
+  const boardCards = allCards.filter((c) => !holeSet.has(c)).slice(0, 3);
+  const coachGame = {
+    ...heroTurn,
+    phase: 'hand-over',
+    handOverReason: 'fold',
+    street: 'flop',
+    board: boardCards,
+    potFinal: 4,
+    heroHistory: [
+      {
+        street: 'preflop',
+        type: 'raise',
+        amount: 2.5,
+        toCall: 1,
+        potBefore: 1.5,
+        strength: 99,
+        equity: 0.8,
+        facingBet: true,
+        facingRaise: false,
+      },
+    ],
+  };
+  const coachFb = {
+    summary: '翻前加注尺度偏大',
+    tag: '翻前放宽',
+    ev: { estimate: -4.5 },
+    direction: '更紧',
+  };
+  const handPayload = agentMod.buildCoachHandPayload(coachGame, coachFb);
+  assert.ok(handPayload);
+  assert.equal(handPayload.mode, 'coach');
+  assert.equal(handPayload.context, 'hand');
+  assert.equal(handPayload.quick, false);
+  assert.equal(handPayload.tableSize, 6);
+  assert.equal(handPayload.street, 'flop');
+  assert.deepEqual(handPayload.board, boardCards);
+  assert.equal(handPayload.hero.position, 'UTG');
+  assert.deepEqual(handPayload.hero.hole, heroTurn.players[0].hole.slice(0, 2));
+  assert.equal(handPayload.hero.stackDepth, 100);
+  assert.equal(handPayload.heroActions.length, 1);
+  assert.equal(handPayload.heroActions[0].type, 'raise');
+  assert.equal(handPayload.heroActions[0].amount, 2.5);
+  assert.equal(handPayload.heroActions[0].facingBet, true);
+  assert.ok(!('strength' in handPayload.heroActions[0]));
+  assert.ok(!('equity' in handPayload.heroActions[0]));
+  assert.equal(handPayload.result.handOverReason, 'fold');
+  assert.equal(handPayload.result.potFinal, 4);
+  assert.equal(handPayload.notes.tag, '翻前放宽');
+  assert.equal(handPayload.notes.evEstimate, -4.5);
+  assert.equal(handPayload.notes.direction, '更紧');
+  const handJson = JSON.stringify(handPayload);
+  assert.ok(handJson.includes(handPayload.hero.hole[0]));
+  for (const p of coachGame.players.filter((x) => !x.isHero)) {
+    for (const card of p.hole || []) {
+      assert.ok(!handJson.includes(card), `hand coach payload is blind to ${card}`);
+    }
+  }
+  assert.equal(agentMod.buildCoachHandPayload(coachGame, coachFb, { quick: true }).quick, true);
+  assert.equal(
+    agentMod.buildCoachHandPayload(
+      {
+        ...coachGame,
+        players: coachGame.players.map((p, i) => (i === 0 ? { ...p, hole: [] } : p)),
+      },
+      coachFb,
+    ),
+    null,
+  );
+  assert.equal(agentMod.buildCoachHandPayload(null, coachFb), null);
+
+  const ts = (sec) => `2026-01-01T00:00:${String(sec).padStart(2, '0')}.000Z`;
+  const mkRoundHand = (id, timestamp, overrides = {}) => ({
+    id,
+    timestamp,
+    position: 'UTG',
+    heroCards: ['2c', '3d'],
+    board: ['4h', '5s', '6c'],
+    actions: ['发牌：Hero 在 UTG', 'UTG(你) 加注到 2.5bb'],
+    tag: `tag-${id}`,
+    evEstimate: -3.5,
+    potFinal: 4.5,
+    handOverReason: 'fold',
+    opponentCards: ['Ks', 'Qs'],
+    showdown: [{ hole: ['Ks', 'Qs'] }],
+    heroHistory: [{ strength: 95 }],
+    ...overrides,
+  });
+  const roundHands = [
+    mkRoundHand('h-priority', ts(0)),
+    mkRoundHand('h-bad', ts(99), { heroCards: ['2c'] }),
+    ...Array.from({ length: 14 }, (_, i) =>
+      mkRoundHand(`h${i + 1}`, ts(i + 1), { evEstimate: -(i + 1) }),
+    ),
+  ];
+  const roundReport = {
+    roundIndex: 3,
+    handCount: 16,
+    focus: { title: '翻前放宽', tag: '翻前放宽', basis: 'EV 偏低' },
+    goal: '收紧翻前开池范围',
+    evTotal: -12.5,
+    evPositivePct: 25,
+    tagDistribution: [
+      { label: '翻前放宽', count: 4, pct: 25 },
+      { label: '无标签', count: 12, pct: 75 },
+    ],
+    reviewHands: [{ id: 'h-priority' }, { id: 'missing-id' }],
+  };
+  const roundPayload = agentMod.buildCoachRoundPayload(roundReport, roundHands);
+  assert.ok(roundPayload);
+  assert.equal(roundPayload.mode, 'coach');
+  assert.equal(roundPayload.context, 'round');
+  assert.equal(roundPayload.roundIndex, 3);
+  assert.equal(roundPayload.summary.handCount, 16);
+  assert.equal(roundPayload.summary.focusTitle, '翻前放宽');
+  assert.equal(roundPayload.summary.focusBasis, 'EV 偏低');
+  assert.equal(roundPayload.summary.goal, '收紧翻前开池范围');
+  assert.equal(roundPayload.summary.evTotal, -12.5);
+  assert.equal(roundPayload.summary.evPositivePct, 25);
+  assert.deepEqual(roundPayload.summary.tagDistribution, [
+    { label: '翻前放宽', count: 4, pct: 25 },
+    { label: '无标签', count: 12, pct: 75 },
+  ]);
+  assert.equal(roundPayload.hands.length, 10);
+  assert.deepEqual(
+    roundPayload.hands.map((h) => h.tag),
+    ['tag-h-priority', ...Array.from({ length: 9 }, (_, i) => `tag-h${14 - i}`)],
+    'review hands first, then newest timestamps, default limit 10',
+  );
+  assert.deepEqual(Object.keys(roundPayload.hands[0]).sort(), [
+    'actionLine',
+    'board',
+    'evEstimate',
+    'handOverReason',
+    'heroCards',
+    'position',
+    'potFinal',
+    'tag',
+  ]);
+  assert.deepEqual(roundPayload.hands[0].actionLine, [
+    '发牌：Hero 在 UTG',
+    'UTG(你) 加注到 2.5bb',
+  ]);
+  const roundJson = JSON.stringify(roundPayload);
+  assert.ok(!roundJson.includes('Ks') && !roundJson.includes('Qs'));
+  assert.ok(!roundJson.includes('opponentCards'));
+  assert.ok(!roundJson.includes('showdown'));
+  assert.ok(!roundJson.includes('heroHistory'));
+  const limitedRound = agentMod.buildCoachRoundPayload(roundReport, roundHands, { limit: 3 });
+  assert.equal(limitedRound.hands.length, 3);
+  assert.deepEqual(limitedRound.hands.map((h) => h.tag), [
+    'tag-h-priority',
+    'tag-h14',
+    'tag-h13',
+  ]);
+  const cappedRound = agentMod.buildCoachRoundPayload(roundReport, roundHands, { limit: 50 });
+  assert.equal(cappedRound.hands.length, 12, 'round coach payload caps at 12 hands');
+  assert.equal(cappedRound.hands[1].tag, 'tag-h14');
+  assert.equal(agentMod.buildCoachRoundPayload(null, roundHands), null);
+  assert.equal(agentMod.buildCoachRoundPayload(roundReport, []), null);
+  assert.equal(
+    agentMod.buildCoachRoundPayload(roundReport, [
+      mkRoundHand('bad', ts(1), { heroCards: [] }),
+    ]),
+    null,
+  );
+
+  const mockJsonResponse = (body, opts = {}) => ({
+    ok: opts.ok ?? true,
+    status: opts.status ?? 200,
+    json: async () => body,
+  });
+
+  const calls = [];
+  const modelRes = await agentMod.requestOpponentAction(aiTurn, 'fish', {
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return mockJsonResponse({
+        ok: true,
+        mode: 'opponent',
+        action: { type: 'raise', amount: 3 },
+        source: 'model',
+        model: 'qwen3.8-flash',
+      });
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/api/agent');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
+  const sentBody = JSON.parse(calls[0].init.body);
+  assert.equal(sentBody.mode, 'opponent');
+  assert.equal(sentBody.role, 'fish');
+  assert.equal(modelRes.ok, true);
+  assert.deepEqual(modelRes.action, { type: 'raise', amount: 3 });
+  assert.equal(modelRes.source, 'model');
+  assert.equal(modelRes.model, 'qwen3.8-flash');
+
+  const fallbackRes = await agentMod.requestOpponentAction(aiTurn, 'fish', {
+    fetchImpl: async () =>
+      mockJsonResponse({
+        ok: true,
+        mode: 'opponent',
+        action: { type: 'call' },
+        source: 'fallback',
+        fallbackReason: 'parse_error',
+        model: 'qwen3.8-flash',
+      }),
+  });
+  assert.equal(fallbackRes.ok, true);
+  assert.equal(fallbackRes.source, 'fallback');
+  assert.equal(fallbackRes.fallbackReason, 'parse_error');
+  assert.deepEqual(fallbackRes.action, { type: 'call' });
+
+  const badModeRes = await agentMod.requestOpponentAction(aiTurn, 'fish', {
+    fetchImpl: async () => mockJsonResponse({ ok: true, mode: 'coach', text: 'x' }),
+  });
+  assert.equal(badModeRes.ok, false);
+  assert.equal(badModeRes.code, 'bad_mode');
+
+  const invalidActionRes = await agentMod.requestOpponentAction(aiTurn, 'fish', {
+    fetchImpl: async () =>
+      mockJsonResponse({ ok: true, mode: 'opponent', action: { type: 'check' } }),
+  });
+  assert.equal(invalidActionRes.ok, false);
+  assert.equal(invalidActionRes.code, 'invalid_action');
+  assert.equal(invalidActionRes.action, null);
+
+  const httpJsonRes = await agentMod.requestOpponentAction(aiTurn, 'fish', {
+    fetchImpl: async () =>
+      mockJsonResponse(
+        { ok: false, code: 'missing_key', error: '服务端未配置 Key' },
+        { ok: false, status: 500 },
+      ),
+  });
+  assert.equal(httpJsonRes.ok, false);
+  assert.equal(httpJsonRes.code, 'missing_key');
+  assert.equal(httpJsonRes.error, '服务端未配置 Key');
+
+  const httpTextRes = await agentMod.requestOpponentAction(aiTurn, 'fish', {
+    fetchImpl: async () => ({
+      ok: false,
+      status: 502,
+      json: async () => {
+        throw new Error('bad json');
+      },
+    }),
+  });
+  assert.equal(httpTextRes.ok, false);
+  assert.equal(httpTextRes.code, 'http_502');
+  assert.ok(httpTextRes.error.includes('502'));
+
+  const networkRes = await agentMod.requestOpponentAction(aiTurn, 'fish', {
+    fetchImpl: async () => {
+      throw new TypeError('boom');
+    },
+  });
+  assert.equal(networkRes.ok, false);
+  assert.equal(networkRes.code, 'network_error');
+
+  const timeoutRes = await agentMod.requestOpponentAction(aiTurn, 'fish', {
+    timeoutMs: 10,
+    fetchImpl: (url, init) =>
+      new Promise((resolve, reject) => {
+        const fail = () => {
+          const err = new Error('aborted');
+          err.name = 'AbortError';
+          reject(err);
+        };
+        if (init.signal.aborted) fail();
+        else init.signal.addEventListener('abort', fail, { once: true });
+      }),
+  });
+  assert.equal(timeoutRes.ok, false);
+  assert.equal(timeoutRes.code, 'timeout');
+  assert.ok(timeoutRes.error.includes('回退规则对手'));
+
+  const abortController = new AbortController();
+  abortController.abort();
+  const abortedRes = await agentMod.requestOpponentAction(aiTurn, 'fish', {
+    signal: abortController.signal,
+    fetchImpl: (url, init) => {
+      assert.equal(init.signal.aborted, true);
+      const err = new Error('aborted');
+      err.name = 'AbortError';
+      return Promise.reject(err);
+    },
+  });
+  assert.equal(abortedRes.ok, false);
+  assert.equal(abortedRes.code, 'aborted');
+
+  let invalidStateCalled = false;
+  const invalidStateRes = await agentMod.requestOpponentAction(heroTurn, 'fish', {
+    fetchImpl: async () => {
+      invalidStateCalled = true;
+      return mockJsonResponse({});
+    },
+  });
+  assert.equal(invalidStateRes.ok, false);
+  assert.equal(invalidStateRes.code, 'invalid_state');
+  assert.equal(invalidStateCalled, false);
+
+  assert.equal((await agentMod.requestCoachReview(null)).code, 'bad_request');
+  assert.equal(
+    (await agentMod.requestCoachReview({ mode: 'opponent' })).code,
+    'bad_request',
+  );
+
+  const coachCalls = [];
+  const coachOk = await agentMod.requestCoachReview(handPayload, {
+    fetchImpl: async (url, init) => {
+      coachCalls.push({ url, init });
+      return mockJsonResponse({
+        ok: true,
+        mode: 'coach',
+        text: '  • 翻前加注过宽\n• 收紧范围  ',
+        model: 'qwen3.7-plus',
+      });
+    },
+  });
+  assert.equal(coachCalls.length, 1);
+  assert.equal(coachCalls[0].url, '/api/agent');
+  assert.equal(JSON.parse(coachCalls[0].init.body).mode, 'coach');
+  assert.equal(coachOk.ok, true);
+  assert.equal(coachOk.text, '• 翻前加注过宽\n• 收紧范围');
+  assert.equal(coachOk.model, 'qwen3.7-plus');
+
+  const coachEmpty = await agentMod.requestCoachReview(handPayload, {
+    fetchImpl: async () => mockJsonResponse({ ok: true, mode: 'coach', text: '   ' }),
+  });
+  assert.equal(coachEmpty.ok, false);
+  assert.equal(coachEmpty.code, 'empty_response');
+
+  const coachBadMode = await agentMod.requestCoachReview(handPayload, {
+    fetchImpl: async () =>
+      mockJsonResponse({ ok: true, mode: 'opponent', action: { type: 'call' } }),
+  });
+  assert.equal(coachBadMode.ok, false);
+  assert.equal(coachBadMode.code, 'bad_mode');
+
+  const coachHttp = await agentMod.requestCoachReview(handPayload, {
+    fetchImpl: async () =>
+      mockJsonResponse(
+        { ok: false, code: 'timeout', error: '超时' },
+        { ok: false, status: 504 },
+      ),
+  });
+  assert.equal(coachHttp.ok, false);
+  assert.equal(coachHttp.code, 'timeout');
+
+  console.log('OK frontend agent client checks');
+}
+
+/* ---------- 新增：Netlify Function Agent 端点（防呆 / 盲评隐私 / 超时错误） ---------- */
+
+{
+  const fnMod = await import('../netlify/functions/agent.js');
+  assert.equal(typeof fnMod.default, 'function');
+  const handler = fnMod.default;
+  assert.equal(typeof Response, 'function', 'Node 18+ Web Response is required');
+
+  const prevKey = process.env.DASHSCOPE_TOKEN_PLAN_KEY;
+  const prevFetch = globalThis.fetch;
+  const TEST_KEY = 'unit-test-secret-not-real';
+  const makeReq = (body, method = 'POST') => ({
+    method,
+    headers: { get: () => null },
+    text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
+  });
+  const callHandler = async (body, method = 'POST') => {
+    const res = await handler(makeReq(body, method));
+    let parsedBody = null;
+    try {
+      parsedBody = await res.json();
+    } catch {
+      parsedBody = null;
+    }
+    return { status: res.status, body: parsedBody, raw: JSON.stringify(parsedBody) };
+  };
+  const opponentPayload = (overrides = {}) => ({
+    mode: 'opponent',
+    role: 'fish',
+    tableSize: 6,
+    stackDepth: 100,
+    street: 'preflop',
+    board: [],
+    pot: 1.5,
+    currentBet: 1,
+    minRaiseTo: 2,
+    actor: { position: 'CO', hole: ['As', 'Kh'], stack: 100, bet: 0, committed: 0 },
+    legal: {
+      toCall: 1,
+      callAmount: 1,
+      canCheck: false,
+      canCall: true,
+      canRaise: true,
+      minRaiseTo: 2,
+      maxRaiseTo: 100,
+      isRaise: true,
+    },
+    players: [
+      {
+        position: 'UTG',
+        isHero: true,
+        isAI: false,
+        stack: 100,
+        bet: 1,
+        committed: 1,
+        hole: ['Qd', 'Qc'],
+      },
+      {
+        position: 'HJ',
+        isHero: false,
+        isAI: false,
+        stack: 100,
+        bet: 0,
+        committed: 0,
+        hole: ['Jd', 'Jc'],
+      },
+      { position: 'CO', isHero: false, isAI: true, stack: 100, bet: 0, committed: 0 },
+      { position: 'BTN', isHero: false, isAI: false, stack: 100, bet: 0, committed: 0 },
+      { position: 'SB', isHero: false, isAI: false, stack: 100, bet: 0, committed: 0 },
+      { position: 'BB', isHero: false, isAI: false, stack: 99, bet: 1, committed: 1 },
+    ],
+    actionLine: ['发牌：Hero 在 UTG，100bb 深度', 'UTG(你) 跟注 1bb'],
+    ...overrides,
+  });
+
+  let upstreamCalls = [];
+  const queueUpstream = (content, opts = {}) => {
+    upstreamCalls = [];
+    globalThis.fetch = async (url, init) => {
+      upstreamCalls.push({ url, init });
+      if (opts.throwError) throw opts.throwError;
+      return {
+        ok: opts.ok ?? true,
+        status: opts.status ?? 200,
+        json: async () => {
+          if (opts.badJson) throw new Error('bad upstream json');
+          if (opts.rawData) return opts.rawData;
+          return { choices: [{ message: { content } }] };
+        },
+      };
+    };
+    return upstreamCalls;
+  };
+  const upstreamBody = (call) => JSON.parse(call.init.body);
+
+  try {
+    process.env.DASHSCOPE_TOKEN_PLAN_KEY = TEST_KEY;
+
+    const getRes = await callHandler({}, 'GET');
+    assert.equal(getRes.status, 405);
+    assert.equal(getRes.body.code, 'method_not_allowed');
+
+    const badJsonRes = await callHandler('{not-json');
+    assert.equal(badJsonRes.status, 400);
+    assert.equal(badJsonRes.body.code, 'bad_request');
+
+    const arrayRes = await callHandler('[]');
+    assert.equal(arrayRes.status, 400);
+    assert.equal(arrayRes.body.code, 'bad_request');
+
+    const badModeRes = await callHandler({ mode: 'unknown' });
+    assert.equal(badModeRes.status, 400);
+    assert.equal(badModeRes.body.code, 'bad_mode');
+
+    const bigRes = await callHandler({ mode: 'opponent', pad: 'x'.repeat(70 * 1024) });
+    assert.equal(bigRes.status, 413);
+    assert.equal(bigRes.body.code, 'payload_too_large');
+
+    delete process.env.DASHSCOPE_TOKEN_PLAN_KEY;
+    const noKeyRes = await callHandler({
+      mode: 'coach',
+      context: 'hand',
+      hero: { position: 'UTG', hole: ['As', 'Kh'] },
+    });
+    assert.equal(noKeyRes.status, 500);
+    assert.equal(noKeyRes.body.code, 'missing_key');
+    assert.ok(noKeyRes.body.error.includes('DASHSCOPE_TOKEN_PLAN_KEY'));
+    assert.ok(!noKeyRes.raw.includes(TEST_KEY));
+
+    process.env.DASHSCOPE_TOKEN_PLAN_KEY = TEST_KEY;
+
+    const noLegalRes = await callHandler({ mode: 'opponent', actor: { hole: ['As', 'Kh'] } });
+    assert.equal(noLegalRes.status, 400);
+    assert.equal(noLegalRes.body.code, 'bad_request');
+
+    const noHoleRes = await callHandler({
+      mode: 'opponent',
+      actor: { hole: ['As'] },
+      legal: opponentPayload().legal,
+    });
+    assert.equal(noHoleRes.status, 400);
+    assert.equal(noHoleRes.body.code, 'missing_hole');
+
+    queueUpstream('{"action":"raise","amount":30}');
+    const oppOk = await callHandler(opponentPayload());
+    assert.equal(oppOk.status, 200);
+    assert.equal(oppOk.body.ok, true);
+    assert.equal(oppOk.body.mode, 'opponent');
+    assert.equal(oppOk.body.source, 'model');
+    assert.deepEqual(oppOk.body.action, { type: 'raise', amount: 30 });
+    assert.equal(oppOk.body.model, 'qwen3.8-flash');
+    assert.equal(upstreamCalls.length, 1);
+    assert.equal(
+      upstreamCalls[0].url,
+      'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions',
+    );
+    assert.equal(upstreamCalls[0].init.method, 'POST');
+    assert.equal(upstreamCalls[0].init.headers.Authorization, `Bearer ${TEST_KEY}`);
+    assert.equal(upstreamCalls[0].init.headers['Content-Type'], 'application/json');
+    const oppUpBody = upstreamBody(upstreamCalls[0]);
+    assert.equal(oppUpBody.model, 'qwen3.8-flash');
+    assert.equal(oppUpBody.enable_thinking, false);
+    assert.equal(oppUpBody.messages.length, 2);
+    assert.ok(oppUpBody.messages[0].content.includes('疯鱼'));
+    const oppUpText = upstreamCalls[0].init.body;
+    assert.ok(oppUpText.includes('As') && oppUpText.includes('Kh'), 'model sees its own hole');
+    for (const hidden of ['Qd', 'Qc', 'Jd', 'Jc']) {
+      assert.ok(!oppUpText.includes(hidden), `upstream opponent prompt hides ${hidden}`);
+    }
+    assert.ok(!oppOk.raw.includes(TEST_KEY), 'response never leaks API key');
+
+    queueUpstream('{"action":"raise","amount":999}');
+    const oppClamp = await callHandler(opponentPayload());
+    assert.equal(oppClamp.status, 200);
+    assert.equal(oppClamp.body.source, 'model');
+    assert.deepEqual(oppClamp.body.action, { type: 'raise', amount: 100 });
+
+    queueUpstream('<think>内部推理</think>\n```json\n{"action":"call"}\n```');
+    const oppFence = await callHandler(opponentPayload());
+    assert.equal(oppFence.status, 200);
+    assert.equal(oppFence.body.source, 'model');
+    assert.deepEqual(oppFence.body.action, { type: 'call' });
+
+    queueUpstream('我不会输出 JSON');
+    const oppParseFallback = await callHandler(opponentPayload());
+    assert.equal(oppParseFallback.status, 200);
+    assert.equal(oppParseFallback.body.ok, true);
+    assert.equal(oppParseFallback.body.source, 'fallback');
+    assert.equal(oppParseFallback.body.fallbackReason, 'parse_error');
+    assert.deepEqual(oppParseFallback.body.action, { type: 'call' });
+
+    queueUpstream('{"action":"check","amount":0}');
+    const oppInvalidFallback = await callHandler(opponentPayload());
+    assert.equal(oppInvalidFallback.status, 200);
+    assert.equal(oppInvalidFallback.body.source, 'fallback');
+    assert.equal(oppInvalidFallback.body.fallbackReason, 'invalid_action');
+    assert.deepEqual(oppInvalidFallback.body.action, { type: 'call' });
+
+    const checkLegalPayload = opponentPayload({
+      legal: {
+        toCall: 0,
+        callAmount: 0,
+        canCheck: true,
+        canCall: false,
+        canRaise: true,
+        minRaiseTo: 1,
+        maxRaiseTo: 100,
+        isRaise: false,
+      },
+    });
+    queueUpstream('oops not json');
+    const oppCheckFallback = await callHandler(checkLegalPayload);
+    assert.equal(oppCheckFallback.body.source, 'fallback');
+    assert.equal(oppCheckFallback.body.fallbackReason, 'parse_error');
+    assert.deepEqual(oppCheckFallback.body.action, { type: 'check' });
+
+    queueUpstream('oops');
+    const foldFallback = await callHandler(
+      opponentPayload({ legal: { canCheck: false, canCall: false, canRaise: false } }),
+    );
+    assert.equal(foldFallback.status, 200);
+    assert.deepEqual(foldFallback.body.action, { type: 'fold' });
+
+    queueUpstream('{"action":"raise","amount":10}');
+    const oppBet = await callHandler(checkLegalPayload);
+    assert.equal(oppBet.body.source, 'model');
+    assert.deepEqual(oppBet.body.action, { type: 'bet', amount: 10 });
+
+    queueUpstream('', { ok: false, status: 429 });
+    const opp429 = await callHandler(opponentPayload());
+    assert.equal(opp429.status, 502);
+    assert.equal(opp429.body.code, 'upstream_error');
+    assert.ok(opp429.body.error.includes('429'));
+    assert.ok(!opp429.raw.includes(TEST_KEY));
+
+    queueUpstream('', { badJson: true });
+    const oppBadJson = await callHandler(opponentPayload());
+    assert.equal(oppBadJson.status, 502);
+    assert.equal(oppBadJson.body.code, 'upstream_bad_json');
+
+    queueUpstream('   ');
+    const oppEmpty = await callHandler(opponentPayload());
+    assert.equal(oppEmpty.status, 502);
+    assert.equal(oppEmpty.body.code, 'empty_response');
+
+    const abortErr = new Error('aborted');
+    abortErr.name = 'AbortError';
+    queueUpstream('', { throwError: abortErr });
+    const oppTimeout = await callHandler(opponentPayload());
+    assert.equal(oppTimeout.status, 504);
+    assert.equal(oppTimeout.body.code, 'timeout');
+
+    queueUpstream('', { throwError: new TypeError('network down') });
+    const oppNetwork = await callHandler(opponentPayload());
+    assert.equal(oppNetwork.status, 502);
+    assert.equal(oppNetwork.body.code, 'upstream_error');
+
+    const coachHandPayload = {
+      mode: 'coach',
+      context: 'hand',
+      quick: false,
+      tableSize: 6,
+      street: 'flop',
+      board: ['2c', '7d', '9h'],
+      hero: { position: 'UTG', hole: ['As', 'Kh'], stack: 97.5, stackDepth: 100 },
+      actionLine: ['发牌：Hero 在 UTG', 'UTG(你) 加注到 2.5bb'],
+      heroActions: [
+        {
+          street: 'preflop',
+          type: 'raise',
+          amount: 2.5,
+          toCall: 1,
+          potBefore: 1.5,
+          facingBet: true,
+          facingRaise: false,
+        },
+      ],
+      result: { handOverReason: 'fold', potFinal: 4, summary: '翻前加注尺度偏大' },
+      notes: { tag: '翻前放宽', evEstimate: -4.5, direction: '更紧' },
+      opponentHole: ['Qd', 'Qc'],
+      players: [{ position: 'CO', hole: ['Qd', 'Qc'] }],
+      showdown: [{ hole: ['Qd', 'Qc'] }],
+    };
+    queueUpstream('• 翻前加注偏松\n• 下一轮收紧范围');
+    const coachOk = await callHandler(coachHandPayload);
+    assert.equal(coachOk.status, 200);
+    assert.equal(coachOk.body.ok, true);
+    assert.equal(coachOk.body.mode, 'coach');
+    assert.equal(coachOk.body.model, 'qwen3.7-plus');
+    assert.equal(coachOk.body.text, '• 翻前加注偏松\n• 下一轮收紧范围');
+    assert.equal(upstreamCalls.length, 1);
+    const coachUpBody = upstreamBody(upstreamCalls[0]);
+    assert.equal(coachUpBody.model, 'qwen3.7-plus');
+    assert.ok(coachUpBody.messages[0].content.includes('盲评'));
+    assert.ok(coachUpBody.messages[0].content.includes('绝对看不到任何对手私牌'));
+    assert.ok(coachUpBody.messages[0].content.includes('不超过 180 字'));
+    const coachUpText = upstreamCalls[0].init.body;
+    assert.ok(coachUpText.includes('As') && coachUpText.includes('Kh'));
+    assert.ok(!coachUpText.includes('Qd') && !coachUpText.includes('Qc'));
+    assert.ok(!coachUpText.includes('opponentHole'));
+    assert.ok(!coachOk.raw.includes(TEST_KEY));
+
+    queueUpstream('翻前加注太宽，下一轮收紧开池范围。');
+    const coachQuick = await callHandler({ ...coachHandPayload, quick: true });
+    assert.equal(coachQuick.status, 200);
+    assert.equal(coachQuick.body.text, '翻前加注太宽，下一轮收紧开池范围。');
+    const quickSystem = upstreamBody(upstreamCalls[0]).messages[0].content;
+    assert.ok(quickSystem.includes('不超过 40 字'));
+    assert.ok(quickSystem.includes('一句中文点评'));
+
+    const roundCoachPayload = {
+      mode: 'coach',
+      context: 'round',
+      roundIndex: 2,
+      summary: {
+        roundIndex: 2,
+        handCount: 12,
+        focusTitle: '翻前放宽',
+        focusTag: '翻前放宽',
+        focusBasis: 'EV 偏低',
+        goal: '收紧开池范围',
+        evTotal: -12,
+        evPositivePct: 25,
+        tagDistribution: [{ label: '翻前放宽', count: 3, pct: 25 }],
+      },
+      hands: [
+        {
+          position: 'UTG',
+          heroCards: ['As', 'Kh'],
+          board: ['2c', '7d', '9h'],
+          actionLine: ['UTG(你) 加注到 2.5bb'],
+          tag: '翻前放宽',
+          evEstimate: -4.5,
+          potFinal: 4,
+          handOverReason: 'fold',
+          opponentHole: ['Qd', 'Qc'],
+          showdown: [{ hole: ['Qd', 'Qc'] }],
+        },
+      ],
+    };
+    queueUpstream(
+      '<think>思考</think>• 本轮翻前偏松\n• 下一轮先收紧 UTG 开池\n• 位置意识不错',
+    );
+    const coachRound = await callHandler(roundCoachPayload);
+    assert.equal(coachRound.status, 200);
+    assert.equal(coachRound.body.mode, 'coach');
+    assert.equal(coachRound.body.model, 'qwen3.7-plus');
+    assert.ok(coachRound.body.text.startsWith('• 本轮翻前偏松'));
+    assert.ok(!coachRound.body.text.includes('<think>'));
+    const roundUpBody = upstreamBody(upstreamCalls[0]);
+    assert.equal(roundUpBody.model, 'qwen3.7-plus');
+    assert.ok(roundUpBody.messages[0].content.includes('轮末盲评'));
+    assert.ok(roundUpBody.messages[0].content.includes('绝对看不到任何对手私牌'));
+    assert.ok(roundUpBody.messages[0].content.includes('每条用「• 」开头'));
+    const roundUpText = upstreamCalls[0].init.body;
+    assert.ok(roundUpText.includes('As') && roundUpText.includes('Kh'));
+    assert.ok(!roundUpText.includes('Qd') && !roundUpText.includes('Qc'));
+    assert.ok(!roundUpText.includes('opponentHole'));
+    assert.ok(!roundUpText.includes('showdown'));
+
+    const coachNoHole = await callHandler({
+      mode: 'coach',
+      context: 'hand',
+      hero: { position: 'UTG', hole: [] },
+    });
+    assert.equal(coachNoHole.status, 400);
+    assert.equal(coachNoHole.body.code, 'bad_request');
+
+    const coachNoHands = await callHandler({
+      mode: 'coach',
+      context: 'round',
+      summary: {},
+      hands: [],
+    });
+    assert.equal(coachNoHands.status, 400);
+    assert.equal(coachNoHands.body.code, 'bad_request');
+
+    queueUpstream('   ');
+    const coachEmpty = await callHandler(coachHandPayload);
+    assert.equal(coachEmpty.status, 502);
+    assert.equal(coachEmpty.body.code, 'empty_response');
+
+    console.log('OK Netlify agent function checks');
+  } finally {
+    if (prevKey === undefined) delete process.env.DASHSCOPE_TOKEN_PLAN_KEY;
+    else process.env.DASHSCOPE_TOKEN_PLAN_KEY = prevKey;
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
+    upstreamCalls = [];
+  }
+}
+
+/* ---------- 新增：Agent 接入源码 / 配置 / 样式与隐私约束检查 ---------- */
+
+{
+  const fsMod = await import('node:fs');
+  const pathMod = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const readSrc = (rel) => fsMod.readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const hasAll = (label, src, parts) => {
+    for (const part of parts) {
+      assert.ok(src.includes(part), `${label} should contain: ${part}`);
+    }
+  };
+
+  const pkg = JSON.parse(readSrc('../package.json'));
+  assert.deepEqual(Object.keys(pkg.dependencies).sort(), ['react', 'react-dom']);
+  assert.deepEqual(Object.keys(pkg.devDependencies).sort(), ['@vitejs/plugin-react', 'vite']);
+
+  const netlifyToml = readSrc('../netlify.toml');
+  hasAll('netlify.toml', netlifyToml, [
+    'command = "npm run build -- --base=/"',
+    'publish = "dist"',
+    'functions = "netlify/functions"',
+    'from = "/api/*"',
+    'to = "/.netlify/functions/:splat"',
+    'status = 200',
+    'force = true',
+  ]);
+
+  const viteSrc = readSrc('../vite.config.js');
+  assert.ok(viteSrc.includes("base: '/poker-trainer/'"), 'GitHub Pages base preserved');
+
+  const fnSrc = readSrc('../netlify/functions/agent.js');
+  hasAll('agent function', fnSrc, [
+    "const TOKEN_PLAN_BASE_URL = 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1'",
+    '/chat/completions',
+    "const OPPONENT_MODEL = 'qwen3.8-flash'",
+    "const COACH_MODEL = 'qwen3.7-plus'",
+    'const UPSTREAM_TIMEOUT_MS = 8200',
+    'const key = process.env.DASHSCOPE_TOKEN_PLAN_KEY;',
+    'export default async (req)',
+    'new Response(',
+    'Authorization: `Bearer ${key}`',
+    'AbortController',
+    "source: 'fallback'",
+    'parse_error',
+    'invalid_action',
+    "code: 'timeout'",
+    'safeActionFor',
+    '绝对看不到任何对手私牌',
+    'enable_thinking: false',
+  ]);
+  assert.ok(!fnSrc.includes("from 'openai"), 'no OpenAI SDK import');
+  assert.ok(!fnSrc.includes("require('openai"), 'no OpenAI SDK require');
+  assert.ok(!fnSrc.includes('VITE_'), 'server function never uses Vite client env');
+  assert.ok(
+    !/(^|[^A-Za-z0-9_])sk-[A-Za-z0-9]{16,}/.test(fnSrc),
+    'no hardcoded API key literal',
+  );
+
+  const agentSrc = readSrc('../src/game/agent.js');
+  hasAll('frontend agent client', agentSrc, [
+    "export const AGENT_API_URL = '/api/agent'",
+    'AGENT_TIMEOUT_MS = 9500',
+    'AbortController',
+    'normalizeAgentAction',
+    'buildOpponentRequest',
+    'buildCoachHandPayload',
+    'buildCoachRoundPayload',
+    'requestOpponentAction',
+    'requestCoachReview',
+    "mode: 'opponent'",
+    "mode: 'coach'",
+    "context: options.context || 'hand'",
+    "context: 'round'",
+  ]);
+  assert.ok(!agentSrc.includes('aliyuncs'), 'frontend never calls Bailian directly');
+  assert.ok(!agentSrc.includes('DASHSCOPE'), 'frontend never references key env');
+  assert.ok(!agentSrc.includes('Authorization'), 'frontend never sends API auth');
+  assert.ok(!/https?:\/\//.test(agentSrc), 'frontend agent client uses relative /api/agent only');
+
+  const appSrc = readSrc('../src/App.jsx');
+  hasAll('App', appSrc, [
+    'stepAutoAction',
+    'resolveAiSettings',
+    'requestOpponentAction(game, actor.type',
+    'requestCoachReview',
+    'buildCoachHandPayload(game, feedback, { quick: true })',
+    'buildCoachRoundPayload(report, hands)',
+    'stepAutoAction(g, res.action)',
+    'return stepAuto(g);',
+    'AI 响应超时，已回退规则对手',
+    'AI 决策不可用，已回退规则对手',
+    'AI 动作解析异常，已采用安全动作',
+    'controller.abort()',
+    'setAiThinking(true)',
+    "setAgentNotice('')",
+    'roundCoachCacheRef',
+    'roundCoachInFlightRef',
+    'bigCoachCacheRef',
+    'if (!report || !coachEnabled) return;',
+    'if (phase !== \'hand-over\' || !game || !feedback || !bigMistakeFlag || !coachEnabled) {',
+    'if (!targetReport || !coachEnabled) {',
+    'loadRoundCoach(targetReport, false)',
+    'coachOneLiner={bigCoach && bigCoach.handId === game.handId ? bigCoach : null}',
+    'coach={roundCoach && roundCoach.roundIndex === roundReport.roundIndex ? roundCoach : null}',
+    'coachEnabled={coachEnabled}',
+    'aiEnabled: ai.enabled',
+    'aiRole: ai.role',
+    'aiSeat: ai.seat',
+    'aiHeadsUp: ai.headsUp',
+    'tableSize: ai.tableSize',
+    'carrySeats: buildCarrySeatsFromPlayers(game.players)',
+    'chip-agent',
+    '单挑',
+    'aiThinking={aiThinking}',
+    'agentNotice={agentNotice}',
+  ]);
+  assert.ok(!appSrc.includes('aliyuncs'));
+  assert.ok(!appSrc.includes('DASHSCOPE'));
+
+  const setupSrc = readSrc('../src/components/SetupPanel.jsx');
+  hasAll('SetupPanel', setupSrc, [
+    '🤖 AI 对手',
+    'pill-agent',
+    'setup-agent-section',
+    'setup-coach-section',
+    'agent-box',
+    'AI 扮演角色',
+    '对局形式',
+    '多人桌',
+    '单挑（只有你和 AI）',
+    'AI 座位',
+    'agent-seat-note',
+    'AI 教练（盲评）',
+    '大错（EV ≤ -3bb）一句点评',
+    '盲评只看 Hero 手牌、公共牌与行动线，不给对手私牌',
+    '/api/agent',
+    'resolveAiSettings',
+    'enableAi',
+    'switchHeadsUp',
+    'chooseAiSeat',
+  ]);
+
+  hasAll('AiCoachCard', readSrc('../src/components/AiCoachCard.jsx'), [
+    'coach-agent-card',
+    '盲评 · 不含对手私牌',
+    'AI 教练暂时不可用',
+    '换一条点评',
+    '让 AI 教练点评',
+    '只看 Hero 手牌、公共牌与行动线；方向性建议，非 solver 精确值。',
+  ]);
+  hasAll('RoundReport', readSrc('../src/components/RoundReport.jsx'), [
+    'AiCoachCard',
+    'title="AI 教练 · 本轮盲评"',
+    'coachEnabled={coachEnabled}',
+    'onRequest={onRequestCoach}',
+    '本轮重点只作评估提示，不改发牌。',
+  ]);
+  hasAll('RoundReportModal', readSrc('../src/components/RoundReportModal.jsx'), [
+    'coach={coach}',
+    'coachEnabled={coachEnabled}',
+    'onRequestCoach={onRequestCoach}',
+    'bbAmount={bbAmount}',
+    '我的手牌记录',
+    '开始下一轮',
+    '稍后再说',
+  ]);
+  hasAll('SessionSettlementModal', readSrc('../src/components/SessionSettlementModal.jsx'), [
+    'AiCoachCard',
+    'settlement-coach',
+    'title="AI 教练 · 本轮盲评"',
+    'report && coachEnabled',
+  ]);
+  hasAll('FeedbackModal', readSrc('../src/components/FeedbackModal.jsx'), [
+    'coachOneLiner',
+    'fb-coach-ai',
+    'AI 教练 · 大错快评',
+    'fb-coach-ai-badge">盲评<',
+    'plainMode',
+    'poker-trainer-feedback-mode',
+    '看专业版',
+    '大白话',
+    '未写判断',
+    '教练路线',
+  ]);
+  hasAll('ActionBar', readSrc('../src/components/ActionBar.jsx'), [
+    'aiThinking',
+    'agentNotice',
+    'agent-thinking',
+    'agent-notice',
+    'AI 对手（',
+    '思考中…',
+    'actor.isAI',
+    'game.config?.aiEnabled',
+  ]);
+  hasAll('Seat', readSrc('../src/components/Seat.jsx'), [
+    'seat-ai-tag',
+    '🤖 AI',
+    'seat-type-ai',
+    'AI · ',
+    "player.isAI ? 'ai' : ''",
+    '已下桌',
+  ]);
+  hasAll('Table', readSrc('../src/components/Table.jsx'), [
+    'const oppName = p.isAI ? `AI ${typeName}` : typeName;',
+    'BTN/SB',
+    'activePlayer?.isAI ? `AI ${activeOppName}` : activeOppName',
+  ]);
+  assert.ok(
+    readSrc('../src/storage/rounds.js').includes(
+      "const POSITION_ORDER = ['UTG', 'UTG+1', 'MP', 'HJ', 'CO', 'BTN/SB', 'BTN', 'SB', 'BB'];",
+    ),
+    'round position order includes heads-up position',
+  );
+
+  hasAll('styles.css', readSrc('../src/styles.css'), [
+    '.pill-agent',
+    '.pill-agent.active',
+    '.setup-agent-section',
+    '.setup-coach-section',
+    '.agent-box',
+    '.agent-seat-note',
+    '.chip-agent',
+    '.agent-notice',
+    '.agent-thinking',
+    '.table-wrap.seats-2 .seat.slot-1',
+    '.table-wrap.seats-2 .seat.slot-1 .seat-bet',
+    '.table-wrap.seats-2 .result-bar',
+    '.seat.ai',
+    '.seat-ai-tag',
+    '.seat-type-ai',
+    '.coach-agent-card',
+    '.coach-agent-head',
+    '.coach-agent-title',
+    '.coach-agent-badge',
+    '.coach-agent-text',
+    '.coach-agent-error',
+    '.coach-agent-retry',
+    '.coach-agent-note',
+    '.settlement-coach',
+    '.fb-coach-ai',
+    '.fb-coach-ai-head',
+    '.fb-coach-ai-badge',
+    '.fb-coach-ai-text',
+    '.fb-coach-ai-error',
+  ]);
+
+  const srcRoot = fileURLToPath(new URL('../src', import.meta.url));
+  const walk = (dir) =>
+    fsMod.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = pathMod.join(dir, entry.name);
+      return entry.isDirectory() ? walk(full) : [full];
+    });
+  const srcFiles = walk(srcRoot);
+  assert.ok(srcFiles.length > 10);
+  for (const file of srcFiles) {
+    const text = fsMod.readFileSync(file, 'utf8');
+    const rel = pathMod.relative(srcRoot, file);
+    assert.ok(
+      !text.includes('DASHSCOPE_TOKEN_PLAN_KEY'),
+      `${rel} must not reference server key env`,
+    );
+    assert.ok(
+      !text.includes('maas.aliyuncs.com'),
+      `${rel} must not call Bailian directly`,
+    );
+    assert.ok(
+      !/(^|[^A-Za-z0-9_])sk-[A-Za-z0-9]{16,}/.test(text),
+      `${rel} must not contain secret key literal`,
+    );
+  }
+
+  console.log('OK agent source / config / style / privacy checks');
+}

@@ -82,7 +82,8 @@ export function getStackMentality(stack) {
 
 export function createChipSession({ startingStack = DEFAULT_STARTING_STACK, tableSize = 6 } = {}) {
   const stack = normalizeStartingStack(startingStack);
-  const size = Number(tableSize) === 8 ? 8 : 6;
+  const n = Number(tableSize);
+  const size = n === 2 ? 2 : n === 8 ? 8 : 6;
   return {
     startingStack: stack,
     totalBuyIn: stack,
@@ -103,13 +104,15 @@ export function buildCarrySeatsFromPlayers(players = []) {
   return players.map((p, idx) => {
     const stack = Math.max(0, r2(p?.stack));
     const isHero = !!p?.isHero;
-    return {
+    const carry = {
       isHero,
       seat: Number.isInteger(p?.seat) ? p.seat : idx,
       type: p?.type ?? null,
       stack,
       out: isHero ? false : !!p?.out || stack <= 1e-9,
     };
+    if (p?.isAI) carry.isAI = true;
+    return carry;
   });
 }
 

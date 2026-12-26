@@ -20,6 +20,7 @@ export function Seat({
     'seat',
     `slot-${slot}`,
     player.isHero ? 'hero' : '',
+    player.isAI ? 'ai' : '',
     player.out ? 'out' : '',
     player.folded ? 'folded' : '',
     player.allIn ? 'allin' : '',
@@ -51,6 +52,7 @@ export function Seat({
       title={selectLabel}
     >
       {isDealer && <span className="dealer-btn">D</span>}
+      {player.isAI && <span className="seat-ai-tag">🤖 AI</span>}
       <div className="seat-cards">
         {player.hole.map((c, i) => (
           <Card
@@ -72,7 +74,11 @@ export function Seat({
       ) : player.folded ? (
         <div className="seat-state">已弃牌</div>
       ) : opp ? (
-        <div className="seat-type" style={{ background: opp.color }}>
+        <div
+          className={`seat-type${player.isAI ? ' seat-type-ai' : ''}`}
+          style={{ background: opp.color }}
+        >
+          {player.isAI ? 'AI · ' : ''}
           {opp.name}
           {player.revealed && player.handLabel ? ` · ${player.handLabel}` : ''}
         </div>

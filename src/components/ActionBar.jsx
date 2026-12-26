@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fmtBb, totalPot } from '../game/engine.js';
+import { OPPONENTS } from '../game/opponents.js';
 
 export function ActionBar({
   game,
@@ -10,6 +11,8 @@ export function ActionBar({
   onReopen,
   onCoach,
   practice,
+  aiThinking,
+  agentNotice,
 }) {
   const presets = legal?.presets || [];
   const presetsKey = presets.map((p) => p.amount).join('|');
@@ -31,6 +34,7 @@ export function ActionBar({
           <span>本手已结束</span>
           <span>底池 {fmtBb(game.potFinal)}bb</span>
         </div>
+        {agentNotice && <div className="agent-notice">{agentNotice}</div>}
         {practice && (
           <div className={`action-practice${practice.done ? ' done' : ''}`}>
             {practice.done
@@ -56,16 +60,22 @@ export function ActionBar({
   }
 
   if (!heroTurn || !legal) {
-    let status = `${game.players[game.actor]?.position || ''} 行动中…`;
+    const actor = game.players[game.actor];
+    const aiTurn = !!aiThinking && !!actor && !!actor.isAI && !!game.config?.aiEnabled;
+    const aiRoleName = aiTurn ? actor.type && OPPONENTS[actor.type]?.name : null;
+    let status = aiTurn
+      ? `🤖 AI 对手（${actor.position}${aiRoleName ? ` · ${aiRoleName}` : ''}）思考中…`
+      : `${actor?.position || ''} 行动中…`;
     if (hero.folded) status = '你已弃牌，等待本手结束…';
     else if (hero.allIn) status = '你已全下，等待发牌…';
     return (
       <div className="action-bar">
-        <div className="action-hint">
+        <div className={`action-hint${aiTurn ? ' agent-thinking' : ''}`}>
           <span className="thinking-dot" />
           <span>{status}</span>
           <span>底池 {fmtBb(pot)}bb</span>
         </div>
+        {agentNotice && <div className="agent-notice">{agentNotice}</div>}
       </div>
     );
   }
@@ -76,6 +86,7 @@ export function ActionBar({
 
   return (
     <div className="action-bar">
+      {agentNotice && <div className="agent-notice">{agentNotice}</div>}
       <div className="turn-banner" role="status" aria-live="polite">
         <span className="turn-tag">轮到你</span>
         <span className="turn-banner-pot">底池 {fmtBb(pot)}bb</span>

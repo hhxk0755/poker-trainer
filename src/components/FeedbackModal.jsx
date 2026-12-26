@@ -41,6 +41,7 @@ export function FeedbackModal({
   onClose,
   onCoach,
   onStartPractice,
+  coachOneLiner,
 }) {
   const fb = feedback;
   const [plainMode, setPlainMode] = useState(loadPlainMode);
@@ -115,6 +116,29 @@ export function FeedbackModal({
               <span className="fb-grade-right">{fb.grade.rightLine}</span>
             ) : (
               <span className="fb-grade-hint">{fb.grade.hint}</span>
+            )}
+          </div>
+        )}
+
+        {coachOneLiner && coachOneLiner.status && (
+          <div className={`fb-coach-ai ${coachOneLiner.status}`}>
+            <div className="fb-coach-ai-head">
+              <span className="fb-coach-ai-title">🤖 AI 教练 · 大错快评</span>
+              <span className="fb-coach-ai-badge">盲评</span>
+            </div>
+            {coachOneLiner.status === 'loading' && (
+              <div className="fb-coach-ai-loading">
+                <span className="thinking-dot" />
+                <span>教练正在看这一手…</span>
+              </div>
+            )}
+            {coachOneLiner.status === 'ok' && (
+              <div className="fb-coach-ai-text">{coachOneLiner.text}</div>
+            )}
+            {coachOneLiner.status === 'error' && (
+              <div className="fb-coach-ai-error">
+                {coachOneLiner.error || 'AI 教练暂时不可用'}
+              </div>
             )}
           </div>
         )}

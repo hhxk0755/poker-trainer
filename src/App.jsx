@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { createHand, heroAct, stepAuto, legalActions, STREET_NAMES, fmtBb } from './game/engine.js';
+import { createHand, heroAct, stepAuto, stepAutoAction, legalActions, STREET_NAMES, fmtBb } from './game/engine.js';
 import { buildFeedback } from './game/feedback.js';
-import { buildBigMistakeBadge, buildHandGrade } from './game/grade.js';
+import { buildBigMistakeBadge, buildHandGrade, isBigMistake } from './game/grade.js';
 import {
   PRACTICE_TARGET_STREAK,
   createPracticeState,
@@ -18,8 +18,16 @@ import {
   resolveStartingStack,
   resolveTrainingMode,
   resolveTrainingOpponent,
+  resolveAiSettings,
   normalizeStartingStack,
 } from './game/config.js';
+import {
+  buildCoachHandPayload,
+  buildCoachRoundPayload,
+  requestCoachReview,
+  requestOpponentAction,
+} from './game/agent.js';
+import { OPPONENTS } from './game/opponents.js';
 import {
   createChipSession,
   buildCarrySeatsFromPlayers,
@@ -107,11 +115,23 @@ export default function App() {
   const [practice, setPractice] = useState(null);
   const [session, setSession] = useState(null);
   const [settlement, setSettlement] = useState(null);
+  const [aiThinking, setAiThinking] = useState(false);
+  const [agentNotice, setAgentNotice] = useState('');
+  const [roundCoach, setRoundCoach] = useState(null);
+  const [bigCoach, setBigCoach] = useState(null);
   const pendingSaveRef = useRef(Promise.resolve());
   const autoSavedHandRef = useRef(null);
   const handRoundIndexRef = useRef(null);
   const musicBoxRef = useRef(null);
   const sessionRef = useRef(null);
+  const roundCoachCacheRef = useRef(new Map());
+  const roundCoachReqRef = useRef(0);
+  const roundCoachInFlightRef = useRef(null);
+  const bigCoachCacheRef = useRef(new Map());
+  const currentHandIdRef = useRef(null);
+  currentHandIdRef.current = game?.handId || null;
+  const aiSettings = resolveAiSettings(config);
+  const coachEnabled = aiSettings.coachEnabled;
 
   const setSessionBoth = (next) => {
     sessionRef.current = next;
@@ -213,6 +233,52 @@ export default function App() {
     return resolveStartingStack(cfg);
   };
 
+  const loadRoundCoach = async (report, force = false) => {
+    if (!report || !coachEnabled) return;
+    const key = report.roundIndex;
+    const cached = roundCoachCacheRef.current.get(key);
+    if (!force && cached && cached.status === 'ok') {
+      setRoundCoach({ roundIndex: key, ...cached });
+      return;
+    }
+    if (roundCoachInFlightRef.current === key) {
+      setRoundCoach({ roundIndex: key, status: 'loading' });
+      return;
+    }
+    if (!force && cached && cached.status === 'error') {
+      setRoundCoach({ roundIndex: key, ...cached });
+      return;
+    }
+    const reqId = ++roundCoachReqRef.current;
+    roundCoachInFlightRef.current = key;
+    roundCoachCacheRef.current.set(key, { status: 'loading' });
+    setRoundCoach({ roundIndex: key, status: 'loading' });
+    const finish = (entry) => {
+      roundCoachCacheRef.current.set(key, entry);
+      if (roundCoachInFlightRef.current === key) roundCoachInFlightRef.current = null;
+      if (roundCoachReqRef.current === reqId) {
+        setRoundCoach({ roundIndex: key, ...entry });
+      }
+    };
+    try {
+      const allHands = await getAllHands();
+      const hands = getRoundHands(allHands, key);
+      const payload = buildCoachRoundPayload(report, hands);
+      if (!payload) {
+        finish({ status: 'error', error: '本轮暂无可供教练盲评的完整手牌' });
+        return;
+      }
+      const res = await requestCoachReview(payload);
+      if (res.ok) {
+        finish({ status: 'ok', text: res.text, model: res.model || null });
+      } else {
+        finish({ status: 'error', error: res.error || 'AI 教练暂时不可用' });
+      }
+    } catch (err) {
+      finish({ status: 'error', error: 'AI 教练暂时不可用' });
+    }
+  };
+
   const resetHandUi = () => {
     sfxDeal();
     setModal('none');
@@ -220,6 +286,9 @@ export default function App() {
     setJudgment('');
     setFeedback(null);
     setHandRecord(null);
+    setAiThinking(false);
+    setAgentNotice('');
+    setBigCoach(null);
     handRoundIndexRef.current = null;
   };
 
@@ -227,25 +296,30 @@ export default function App() {
     setRound((r) =>
       r.closed ? { ...r, roundIndex: r.roundIndex + 1, count: 0, closed: false } : r,
     );
-    const { focus, options, plan } = resolveTarget(target, cfg.tableSize || 6);
+    const ai = resolveAiSettings(cfg);
+    const { focus, options, plan } = resolveTarget(target, ai.tableSize);
     const effective = plan ? { ...cfg, ...plan.configPatch } : cfg;
     const practiceArg = options ? { ...options, focus } : null;
     const startStack = resolveHandStartStack(cfg, plan);
     const nextSession = createChipSession({
       startingStack: startStack,
-      tableSize: cfg.tableSize || 6,
+      tableSize: ai.tableSize,
     });
     setSessionBoth(nextSession);
     setSettlement(null);
     setGame(
       createHand({
-        heroSeat: effective.heroSeat,
+        heroSeat: ai.heroSeat || effective.heroSeat,
         stackDepth: startStack,
         opponentStyle: effective.opponentStyle,
-        tableSize: effective.tableSize || 6,
+        tableSize: ai.tableSize,
         focus,
         trainingMode: resolveTrainingMode(cfg),
         trainingOpponent: resolveTrainingOpponent(cfg),
+        aiEnabled: ai.enabled,
+        aiRole: ai.role,
+        aiSeat: ai.seat,
+        aiHeadsUp: ai.headsUp,
         ...(practiceArg ? { practice: practiceArg } : {}),
       }),
     );
@@ -254,7 +328,7 @@ export default function App() {
 
   const startPractice = (target) => {
     if (!target) return;
-    const { isSpec, focus, options, plan } = resolveTarget(target, config.tableSize || 6);
+    const { isSpec, focus, options, plan } = resolveTarget(target, aiSettings.tableSize);
     if (!focus && !options) return;
     const state = createPracticeState(
       isSpec ? { ...options, focus } : focus,
@@ -330,11 +404,118 @@ export default function App() {
     if (!game || game.phase !== 'betting') return undefined;
     const actor = game.players[game.actor];
     if (!actor || actor.isHero) return undefined;
-    const timer = setTimeout(() => {
-      setGame((g) => (g && g.phase === 'betting' && g.actor != null && !g.players[g.actor].isHero ? stepAuto(g) : g));
-    }, paceMs());
-    return () => clearTimeout(timer);
+    const isAiTurn = !!actor.isAI && !!game.config?.aiEnabled;
+    if (!isAiTurn) {
+      const timer = setTimeout(() => {
+        setGame((g) => (g && g.phase === 'betting' && g.actor != null && !g.players[g.actor].isHero ? stepAuto(g) : g));
+      }, paceMs());
+      return () => clearTimeout(timer);
+    }
+    const targetHandId = game.handId;
+    const targetActor = game.actor;
+    let cancelled = false;
+    const controller = new AbortController();
+    setAiThinking(true);
+    setAgentNotice('');
+    const run = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 220));
+      if (cancelled) return;
+      const res = await requestOpponentAction(game, actor.type, { signal: controller.signal });
+      if (cancelled) return;
+      setAiThinking(false);
+      if (res.ok) {
+        setGame((g) => {
+          if (
+            !g ||
+            g.phase !== 'betting' ||
+            g.handId !== targetHandId ||
+            g.actor !== targetActor ||
+            g.players[g.actor]?.isHero
+          ) {
+            return g;
+          }
+          return stepAutoAction(g, res.action);
+        });
+        if (res.source === 'fallback') {
+          setAgentNotice('🤖 AI 动作解析异常，已采用安全动作');
+        }
+      } else {
+        setGame((g) => {
+          if (
+            !g ||
+            g.phase !== 'betting' ||
+            g.handId !== targetHandId ||
+            g.actor !== targetActor ||
+            g.players[g.actor]?.isHero
+          ) {
+            return g;
+          }
+          return stepAuto(g);
+        });
+        const reason =
+          res.code === 'timeout'
+            ? 'AI 响应超时，已回退规则对手'
+            : 'AI 决策不可用，已回退规则对手';
+        setAgentNotice(reason);
+      }
+    };
+    run();
+    return () => {
+      cancelled = true;
+      controller.abort();
+      setAiThinking(false);
+    };
   }, [game]);
+
+  useEffect(() => {
+    if (!agentNotice) return undefined;
+    const timer = setTimeout(() => setAgentNotice(''), 4500);
+    return () => clearTimeout(timer);
+  }, [agentNotice]);
+
+  const bigMistakeFlag =
+    phase === 'hand-over' && feedback ? isBigMistake(feedback) : false;
+
+  useEffect(() => {
+    if (phase !== 'hand-over' || !game || !feedback || !bigMistakeFlag || !coachEnabled) {
+      return;
+    }
+    const hid = game.handId;
+    const cached = bigCoachCacheRef.current.get(hid);
+    if (cached) {
+      setBigCoach({ handId: hid, ...cached });
+      return;
+    }
+    const payload = buildCoachHandPayload(game, feedback, { quick: true });
+    if (!payload) {
+      setBigCoach({ handId: hid, status: 'error', error: '缺少盲评所需的手牌数据' });
+      return;
+    }
+    bigCoachCacheRef.current.set(hid, { status: 'loading' });
+    setBigCoach({ handId: hid, status: 'loading' });
+    requestCoachReview(payload)
+      .then((res) => {
+        const entry = res.ok
+          ? { status: 'ok', text: res.text, model: res.model || null }
+          : { status: 'error', error: res.error || 'AI 教练暂时不可用' };
+        bigCoachCacheRef.current.set(hid, entry);
+        if (currentHandIdRef.current === hid) setBigCoach({ handId: hid, ...entry });
+      })
+      .catch(() => {
+        const entry = { status: 'error', error: 'AI 教练暂时不可用' };
+        bigCoachCacheRef.current.set(hid, entry);
+        if (currentHandIdRef.current === hid) setBigCoach({ handId: hid, ...entry });
+      });
+  }, [phase, handId, coachEnabled, bigMistakeFlag]);
+
+  useEffect(() => {
+    const targetReport = roundReport || (settlement?.report ? settlement.report : null);
+    if (!targetReport || !coachEnabled) {
+      setRoundCoach(null);
+      return;
+    }
+    loadRoundCoach(targetReport, false);
+  }, [roundReport, settlement, coachEnabled]);
 
   useEffect(() => {
     if (phase !== 'hand-over' || !game) return;
@@ -476,19 +657,24 @@ export default function App() {
     const sess = sessionRef.current;
     if (!game || !sess || sess.ended) return;
     const target = currentPracticeTarget();
-    const { focus, options, plan } = resolveTarget(target, config.tableSize || 6);
+    const ai = resolveAiSettings(config);
+    const { focus, options, plan } = resolveTarget(target, ai.tableSize);
     const effective = plan ? { ...config, ...plan.configPatch } : config;
     const practiceArg = options ? { ...options, focus } : null;
     const startStack = sess.startingStack;
     setGame(
       createHand({
-        heroSeat: effective.heroSeat,
+        heroSeat: ai.heroSeat || effective.heroSeat,
         stackDepth: startStack,
         opponentStyle: effective.opponentStyle,
-        tableSize: effective.tableSize || 6,
+        tableSize: ai.tableSize,
         focus,
         trainingMode: resolveTrainingMode(config),
         trainingOpponent: resolveTrainingOpponent(config),
+        aiEnabled: ai.enabled,
+        aiRole: ai.role,
+        aiSeat: ai.seat,
+        aiHeadsUp: ai.headsUp,
         carrySeats: buildCarrySeatsFromPlayers(game.players),
         ...(practiceArg ? { practice: practiceArg } : {}),
       }),
@@ -600,6 +786,9 @@ export default function App() {
       onOpenStats={openRecords}
       onStartPractice={onReportStartPractice}
       onClose={() => setRoundReport(null)}
+      coach={roundCoach && roundCoach.roundIndex === roundReport.roundIndex ? roundCoach : null}
+      coachEnabled={coachEnabled}
+      onRequestCoach={() => loadRoundCoach(roundReport, true)}
     />
   ) : null;
 
@@ -676,6 +865,12 @@ export default function App() {
           <div className="topbar-title">扑克训练器</div>
           <div className="topbar-chips">
             <span className="chip">{game.config.tableSize || 6}-max</span>
+            {game.config.tableSize === 2 && <span className="chip">单挑</span>}
+            {game.config.aiEnabled && (
+              <span className="chip chip-agent">
+                🤖 AI · {OPPONENTS[game.config.aiRole]?.name || '职业玩家'}
+              </span>
+            )}
             <span className="chip">{hero.position}</span>
             <span
               className="chip chip-stack"
@@ -831,6 +1026,8 @@ export default function App() {
         onReopen={onOpenReview}
         onCoach={() => setModal('coach')}
         practice={practice}
+        aiThinking={aiThinking}
+        agentNotice={agentNotice}
       />
 
       {modal === 'judge' && (
@@ -853,6 +1050,7 @@ export default function App() {
           onClose={onFeedbackClose}
           onCoach={() => setModal('coach')}
           onStartPractice={startPractice}
+          coachOneLiner={bigCoach && bigCoach.handId === game.handId ? bigCoach : null}
         />
       )}
       {modal === 'coach' && game && (
@@ -870,6 +1068,15 @@ export default function App() {
           bbAmount={bbAmount}
           onRestart={onSettlementRestart}
           onOpenStats={onSettlementOpenStats}
+          coach={
+            roundCoach && settlement.report && roundCoach.roundIndex === settlement.report.roundIndex
+              ? roundCoach
+              : null
+          }
+          coachEnabled={coachEnabled}
+          onRequestCoach={() =>
+            settlement.report ? loadRoundCoach(settlement.report, true) : null
+          }
         />
       )}
     </div>

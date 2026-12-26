@@ -7,7 +7,7 @@ export const ROUND_SIZE = 50;
 
 const STREET_CN = { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' };
 const ACTION_CN = { fold: '弃牌', check: '过牌', call: '跟注', bet: '下注', raise: '加注' };
-const POSITION_ORDER = ['UTG', 'UTG+1', 'MP', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+const POSITION_ORDER = ['UTG', 'UTG+1', 'MP', 'HJ', 'CO', 'BTN/SB', 'BTN', 'SB', 'BB'];
 
 const round1 = (n) => Math.round(n * 10) / 10;
 const round2 = (n) => Math.round(n * 100) / 100;

@@ -42,6 +42,7 @@ export function fmtBb(n) {
 /* ---------- 动态下注尺度（场景 + 牌力 + 随机） ---------- */
 
 const POSITION_LATE_SCORE = {
+  2: { 'BTN/SB': 0.85, BB: 0.35 },
   6: { UTG: 0, HJ: 0.15, CO: 0.55, BTN: 0.85, SB: 0.7, BB: 0.35 },
   8: { UTG: 0, 'UTG+1': 0.1, MP: 0.22, HJ: 0.38, CO: 0.62, BTN: 0.88, SB: 0.72, BB: 0.35 },
 };
@@ -163,8 +164,14 @@ export function createHand({
   out: outArg = undefined,
   activeSeats = undefined,
   heroStack = undefined,
+  aiEnabled = false,
+  aiRole = undefined,
+  aiSeat = undefined,
+  aiHeadsUp = false,
 } = {}) {
-  const size = normalizeTableSize(tableSize);
+  const wantsHeadsUp = aiEnabled === true && aiHeadsUp === true;
+  const size = wantsHeadsUp ? 2 : normalizeTableSize(tableSize);
+  const hasAi = aiEnabled === true;
   const direct = {};
   if (positions !== undefined) direct.positions = positions;
   if (position !== undefined) direct.position = position;
@@ -392,7 +399,8 @@ export function createHand({
       if (stack <= 1e-9) isOut = true;
       if (Array.isArray(activeSeats)) isOut = isOut || !activeSeats.includes(seat);
     }
-    return { isHero, type, stack, out: isOut };
+    const carriedAI = !isHero && !!entry?.isAI;
+    return { isHero, type, stack, out: isOut, isAI: carriedAI };
   });
 
   let currentHeroIdx = occupants.findIndex((o) => o.isHero);
@@ -400,6 +408,7 @@ export function createHand({
     occupants[heroIndex].isHero = true;
     occupants[heroIndex].type = null;
     occupants[heroIndex].out = false;
+    occupants[heroIndex].isAI = false;
     currentHeroIdx = heroIndex;
   }
   if (currentHeroIdx !== heroIndex) {
@@ -411,6 +420,7 @@ export function createHand({
   heroOcc.isHero = true;
   heroOcc.type = null;
   heroOcc.out = false;
+  heroOcc.isAI = false;
   if (
     !rawCarryListFinal &&
     stackArrayArg == null &&
@@ -422,9 +432,45 @@ export function createHand({
     heroOcc.stack = hs > 0 ? round2(hs) : 0;
   }
 
+  let aiIndex = -1;
+  let aiRoleId = null;
+  if (hasAi) {
+    aiRoleId = OPPONENT_DEFAULTS[aiRole] ? aiRole : 'pro';
+    const carriedAiIdx = occupants.findIndex((o, idx) => idx !== heroIndex && o.isAI);
+    if (size === 2) {
+      aiIndex = heroIndex === 0 ? 1 : 0;
+    } else {
+      const desiredIdx = seats.indexOf(aiSeat);
+      if (desiredIdx >= 0 && desiredIdx !== heroIndex) {
+        aiIndex = desiredIdx;
+      } else if (carriedAiIdx >= 0) {
+        aiIndex = carriedAiIdx;
+      } else {
+        aiIndex = occupants.findIndex((_, idx) => idx !== heroIndex);
+      }
+    }
+    if (aiIndex < 0) aiIndex = heroIndex === 0 ? 1 : 0;
+    if (carriedAiIdx >= 0 && carriedAiIdx !== aiIndex) {
+      const tmp = occupants[aiIndex];
+      occupants[aiIndex] = occupants[carriedAiIdx];
+      occupants[carriedAiIdx] = tmp;
+      occupants[aiIndex].isHero = false;
+      occupants[carriedAiIdx].isHero = false;
+    }
+    for (let i = 0; i < occupants.length; i++) {
+      if (i !== heroIndex) occupants[i].isAI = false;
+    }
+    occupants[aiIndex].isAI = true;
+    occupants[aiIndex].type = aiRoleId;
+  } else {
+    for (let i = 0; i < occupants.length; i++) {
+      if (i !== heroIndex) occupants[i].isAI = false;
+    }
+  }
+
   const players = seats.map((position, seat) => {
     const occ = occupants[seat];
-    return {
+    const player = {
       seat,
       position,
       isHero: occ.isHero,
@@ -441,6 +487,11 @@ export function createHand({
       handLabel: null,
       lastAction: null,
     };
+    if (hasAi && occ.isAI && !occ.isHero) {
+      player.isAI = true;
+      player.aiRole = aiRoleId;
+    }
+    return player;
   });
 
   const configOut = {
@@ -452,6 +503,12 @@ export function createHand({
   if (trainingMode !== undefined && trainingMode !== null) {
     configOut.trainingMode = mode;
     configOut.trainingOpponent = trainOpp;
+  }
+  if (hasAi) {
+    configOut.aiEnabled = true;
+    configOut.aiRole = aiRoleId;
+    configOut.aiSeat = seats[aiIndex];
+    configOut.aiHeadsUp = size === 2;
   }
 
   const activeCount = players.filter((p) => !p.out && p.stack > 1e-9).length;
@@ -537,7 +594,13 @@ export function createHand({
     showdown: [],
     potFinal: 0,
     log: [
-      { street: 'preflop', kind: 'info', text: `发牌：Hero 在 ${seats[heroIndex]}，${depthValue}bb 深度（${size}-max）` },
+      {
+        street: 'preflop',
+        kind: 'info',
+        text: `发牌：Hero 在 ${seats[heroIndex]}，${depthValue}bb 深度（${
+          size === 2 ? '单挑' : `${size}-max`
+        }）`,
+      },
       { street: 'preflop', kind: 'blind', text: 'SB 投入 0.5bb，BB 投入 1bb' },
     ],
     heroHistory: [],
@@ -635,24 +698,51 @@ export function legalActions(state) {
   return l;
 }
 
-function normalizeAction(state, l, action) {
+function coerceActionInput(action) {
   if (!action) return null;
-  switch (action.type) {
+  if (typeof action === 'string') return { type: action.trim().toLowerCase() };
+  if (typeof action === 'object') {
+    if (typeof action.action === 'string') return { ...action, type: action.action };
+    if (typeof action.decision === 'string' && !action.type) {
+      return { ...action, type: action.decision };
+    }
+    return action;
+  }
+  return null;
+}
+
+function normalizeAction(state, l, action) {
+  const candidate = coerceActionInput(action);
+  if (!candidate) return null;
+  switch (candidate.type) {
     case 'fold':
       return { type: 'fold' };
     case 'check':
       return l.canCheck ? { type: 'check' } : null;
     case 'call':
       return l.canCall ? { type: 'call' } : null;
-    case 'bet':
+    case 'bet': {
       if (!l.canRaise || state.currentBet > 1e-9) return null;
-      return { type: 'bet', amount: round2(clamp(action.amount, l.minRaiseTo, l.maxRaiseTo)) };
-    case 'raise':
+      const amount = Number(candidate.amount);
+      if (!Number.isFinite(amount)) return null;
+      return { type: 'bet', amount: round2(clamp(amount, l.minRaiseTo, l.maxRaiseTo)) };
+    }
+    case 'raise': {
       if (!l.canRaise || state.currentBet <= 1e-9) return null;
-      return { type: 'raise', amount: round2(clamp(action.amount, l.minRaiseTo, l.maxRaiseTo)) };
+      const amount = Number(candidate.amount);
+      if (!Number.isFinite(amount)) return null;
+      return { type: 'raise', amount: round2(clamp(amount, l.minRaiseTo, l.maxRaiseTo)) };
+    }
     default:
       return null;
   }
+}
+
+export function validateAction(state, action) {
+  if (!state || state.phase !== 'betting' || state.actor == null) return null;
+  const l = legalActions(state);
+  if (!l) return null;
+  return normalizeAction(state, l, action);
 }
 
 export function heroAct(state, action) {
@@ -669,6 +759,16 @@ export function stepAuto(state) {
   if (p.isHero) return state;
   const action = decideOpponent(state, p);
   return applyAction(state, p.seat, action);
+}
+
+export function stepAutoAction(state, action) {
+  if (!state || state.phase !== 'betting' || state.actor == null) return state;
+  const p = state.players[state.actor];
+  if (p.isHero) return state;
+  const l = legalActions(state);
+  const a = l ? normalizeAction(state, l, action) : null;
+  if (!a) return stepAuto(state);
+  return applyAction(state, p.seat, a);
 }
 
 function putChips(p, amount) {
@@ -794,8 +894,9 @@ function finishStreet(s) {
   if (able.length <= 1) return finishStreet(s);
 
   const seatsN = s.players.length;
+  const startIdx = seatsN === 2 ? 1 : seatsN - 2;
   for (let k = 0; k < seatsN; k++) {
-    const i = (seatsN - 2 + k) % seatsN;
+    const i = (startIdx + k) % seatsN;
     const c = s.players[i];
     if (!c.folded && !c.allIn) {
       s.actor = i;
@@ -970,6 +1071,7 @@ export function decideOpponent(state, p) {
         !x.out &&
         x.position !== 'BB' &&
         x.position !== 'SB' &&
+        x.position !== 'BTN/SB' &&
         x.committed >= BB_AMOUNT - 1e-9 &&
         x.committed <= BB_AMOUNT + 1e-9,
     ).length;

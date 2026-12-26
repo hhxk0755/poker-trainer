@@ -48,6 +48,11 @@ export const TRAINING_MODE_IDS = Object.freeze(TRAINING_MODES.map((m) => m.id));
 const STACK_DEPTHS = [50, 100, 200];
 const TABLE_SIZES = [6, 8];
 const OPPONENT_STYLES = ['mix', ...OPPONENT_IDS];
+const AI_KEYS = ['aiOpponentEnabled', 'aiRole', 'aiSeat', 'aiHeadsUp', 'coachEnabled'];
+const HU_SEATS = ['BTN/SB', 'BB'];
+
+export const DEFAULT_AI_ROLE = 'pro';
+export const DEFAULT_AI_SEAT = 'BTN';
 
 export function normalizeTrainingMode(value) {
   return TRAINING_MODE_IDS.includes(value) ? value : DEFAULT_TRAINING_MODE;
@@ -55,6 +60,54 @@ export function normalizeTrainingMode(value) {
 
 export function normalizeTrainingOpponent(value) {
   return OPPONENT_IDS.includes(value) ? value : DEFAULT_TRAINING_OPPONENT;
+}
+
+export function normalizeAiRole(value) {
+  return OPPONENT_IDS.includes(value) ? value : DEFAULT_AI_ROLE;
+}
+
+function headsUpAiSeat(heroSeat) {
+  if (heroSeat === HU_SEATS[0]) return HU_SEATS[1];
+  if (heroSeat === HU_SEATS[1]) return HU_SEATS[0];
+  return 'random';
+}
+
+function normalizeAiSeatValue(rawSeat, seats, heroSeat, headsUpActive) {
+  if (headsUpActive) return headsUpAiSeat(heroSeat);
+  const conflictFree = (seat) => seat === 'random' || heroSeat === 'random' || seat !== heroSeat;
+  if (seats.includes(rawSeat) && conflictFree(rawSeat)) return rawSeat;
+  if (seats.includes(DEFAULT_AI_SEAT) && conflictFree(DEFAULT_AI_SEAT)) {
+    return DEFAULT_AI_SEAT;
+  }
+  return seats.find(conflictFree) || 'random';
+}
+
+export function resolveAiSettings(config) {
+  const src = config && typeof config === 'object' ? config : {};
+  const baseTableSize = TABLE_SIZES.includes(Number(src.tableSize))
+    ? Number(src.tableSize)
+    : DEFAULT_CONFIG.tableSize;
+  const enabled = src.aiOpponentEnabled === true;
+  const headsUpRequested = src.aiHeadsUp === true;
+  const headsUp = enabled && headsUpRequested;
+  const tableSize = headsUp ? 2 : baseTableSize;
+  const seats = getPositions(tableSize);
+  const heroSeat =
+    src.heroSeat === 'random' || seats.includes(src.heroSeat) ? src.heroSeat : 'random';
+  const role = normalizeAiRole(src.aiRole);
+  const seat = normalizeAiSeatValue(src.aiSeat, seats, heroSeat, headsUp);
+  const coachEnabled =
+    src.coachEnabled === undefined ? enabled : src.coachEnabled === true;
+  return {
+    enabled,
+    role,
+    seat,
+    headsUp,
+    baseTableSize,
+    tableSize,
+    heroSeat,
+    coachEnabled,
+  };
 }
 
 export function resolveStartingStack(config) {
@@ -75,7 +128,7 @@ export function resolveTrainingOpponent(config) {
 
 export function normalizeConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
-  const tableSize = TABLE_SIZES.includes(Number(src.tableSize))
+  const baseTableSize = TABLE_SIZES.includes(Number(src.tableSize))
     ? Number(src.tableSize)
     : DEFAULT_CONFIG.tableSize;
   const stackDepth = STACK_DEPTHS.includes(Number(src.stackDepth))
@@ -84,12 +137,16 @@ export function normalizeConfig(raw) {
   const opponentStyle = OPPONENT_STYLES.includes(src.opponentStyle)
     ? src.opponentStyle
     : DEFAULT_CONFIG.opponentStyle;
-  const seats = getPositions(tableSize);
+  const hasAiFields = AI_KEYS.some((key) => src[key] !== undefined);
+  const aiEnabled = src.aiOpponentEnabled === true;
+  const aiHeadsUp = src.aiHeadsUp === true;
+  const effectiveTableSize = aiEnabled && aiHeadsUp ? 2 : baseTableSize;
+  const seats = getPositions(effectiveTableSize);
   const heroSeat =
     src.heroSeat === 'random' || seats.includes(src.heroSeat)
       ? src.heroSeat
       : DEFAULT_CONFIG.heroSeat;
-  const normalized = { heroSeat, stackDepth, opponentStyle, tableSize };
+  const normalized = { heroSeat, stackDepth, opponentStyle, tableSize: baseTableSize };
   if (src.startingStack !== undefined) {
     normalized.startingStack = normalizeStartingStack(src.startingStack);
   }
@@ -98,6 +155,18 @@ export function normalizeConfig(raw) {
   }
   if (src.trainingOpponent !== undefined) {
     normalized.trainingOpponent = normalizeTrainingOpponent(src.trainingOpponent);
+  }
+  if (hasAiFields) {
+    normalized.aiOpponentEnabled = aiEnabled;
+    normalized.aiRole = normalizeAiRole(src.aiRole);
+    normalized.aiSeat = normalizeAiSeatValue(
+      src.aiSeat,
+      seats,
+      heroSeat,
+      aiEnabled && aiHeadsUp,
+    );
+    normalized.aiHeadsUp = aiHeadsUp;
+    normalized.coachEnabled = src.coachEnabled === undefined ? aiEnabled : src.coachEnabled === true;
   }
   return normalized;
 }

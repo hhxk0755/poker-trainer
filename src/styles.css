@@ -5440,3 +5440,314 @@ textarea {
     font-size: 17px;
   }
 }
+
+/* ---------- AI 对手 / AI 教练（盲评） ---------- */
+
+.pill:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pill-agent {
+  border-color: rgba(110, 231, 183, 0.5);
+  background: rgba(42, 163, 107, 0.12);
+  color: #b9f7df;
+}
+
+.pill-agent.active {
+  border-color: #f2c14e;
+  background: linear-gradient(135deg, #f6cf6b, #e3ad3a);
+  color: #1a1206;
+  box-shadow: 0 0 0 1px rgba(242, 193, 78, 0.25), 0 0 14px rgba(242, 193, 78, 0.22);
+}
+
+.setup-agent-section,
+.setup-coach-section {
+  background: linear-gradient(160deg, rgba(22, 66, 50, 0.34), rgba(255, 255, 255, 0.03));
+  border-color: rgba(242, 193, 78, 0.22);
+}
+
+.setup-agent-section .setup-note,
+.setup-coach-section .setup-note {
+  line-height: 1.45;
+}
+
+.agent-box {
+  margin-top: 2px;
+  padding: 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(242, 193, 78, 0.3);
+  background: rgba(4, 18, 13, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-box .setup-sublabel:not(:first-child) {
+  margin-top: 9px;
+}
+
+.agent-box .pill {
+  padding: 6px 11px;
+  font-size: 12px;
+}
+
+.agent-box .pill-row {
+  gap: 5px;
+}
+
+.agent-seat-note {
+  margin-top: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(42, 163, 107, 0.1);
+  border: 1px dashed rgba(110, 231, 183, 0.28);
+  color: #b9d8ca;
+  line-height: 1.45;
+}
+
+.chip-agent {
+  color: #ffe6a3;
+  background: linear-gradient(135deg, rgba(42, 163, 107, 0.28), rgba(242, 193, 78, 0.18));
+  border: 1px solid rgba(242, 193, 78, 0.42);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.agent-notice {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #ffe6a3;
+  background: rgba(242, 193, 78, 0.1);
+  border: 1px solid rgba(242, 193, 78, 0.35);
+  border-radius: 8px;
+  padding: 4px 8px;
+  animation: fade-in 0.18s ease;
+}
+
+.agent-thinking {
+  color: #ffe6a3;
+}
+
+.agent-thinking .thinking-dot {
+  background: #6ee7b7;
+  box-shadow: 0 0 6px rgba(110, 231, 183, 0.55);
+}
+
+/* 单挑（2-max）座位布局 */
+
+.table-wrap.seats-2 .seat.slot-1 {
+  left: 50%;
+  top: 5%;
+  bottom: auto;
+  width: 108px;
+  transform: translateX(-50%);
+  --deal-x: 0px;
+  --deal-y: 135px;
+  --push-x: 0px;
+  --push-y: 10px;
+}
+
+.table-wrap.seats-2 .result-bar {
+  top: 30%;
+}
+
+.table-wrap.seats-2 .seat.slot-1 .seat-bet {
+  bottom: auto;
+  top: -19px;
+}
+
+/* 牌桌上的 AI 对手标记 */
+
+.seat.ai {
+  background: linear-gradient(180deg, rgba(9, 34, 25, 0.9), rgba(5, 18, 13, 0.86));
+  border-color: rgba(110, 231, 183, 0.42);
+}
+
+.seat.ai.acting {
+  border-color: #f2c14e;
+}
+
+.seat.ai.winner {
+  border-color: #6ee7b7;
+}
+
+.seat-ai-tag {
+  position: absolute;
+  top: -8px;
+  left: -7px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f6cf6b, #e3ad3a);
+  color: #1a1206;
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 1.45;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  z-index: 5;
+}
+
+.seat-type-ai {
+  box-shadow: 0 0 0 1px rgba(242, 193, 78, 0.55) inset;
+}
+
+/* AI 教练盲评卡片 */
+
+.coach-agent-card {
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, rgba(15, 49, 37, 0.82), rgba(5, 20, 14, 0.9));
+  border: 1px solid rgba(242, 193, 78, 0.38);
+  box-shadow: 0 0 0 1px rgba(242, 193, 78, 0.08) inset;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.coach-agent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+}
+
+.coach-agent-title {
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: #ffe6a3;
+}
+
+.coach-agent-badge {
+  flex: none;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #b9f7df;
+  background: rgba(42, 163, 107, 0.18);
+  border: 1px solid rgba(110, 231, 183, 0.34);
+  border-radius: 999px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.coach-agent-loading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #b9d8ca;
+}
+
+.coach-agent-text {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #e9f3ee;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.coach-agent-error {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #f1b0b0;
+  background: rgba(224, 90, 90, 0.1);
+  border: 1px solid rgba(224, 90, 90, 0.28);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+
+.coach-agent-retry {
+  align-self: flex-start;
+  min-height: 26px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 193, 78, 0.48);
+  background: rgba(242, 193, 78, 0.1);
+  color: #ffe6a3;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.coach-agent-retry:active {
+  transform: translateY(1px);
+}
+
+.coach-agent-note {
+  font-size: 9.5px;
+  line-height: 1.4;
+  color: #7f9d90;
+}
+
+.settlement-coach {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.fb-coach-ai {
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: linear-gradient(160deg, rgba(19, 58, 43, 0.65), rgba(7, 24, 17, 0.75));
+  border: 1px solid rgba(242, 193, 78, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fb-coach-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.fb-coach-ai-title {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #ffe6a3;
+}
+
+.fb-coach-ai-badge {
+  flex: none;
+  font-size: 9px;
+  font-weight: 800;
+  color: #b9f7df;
+  background: rgba(42, 163, 107, 0.18);
+  border: 1px solid rgba(110, 231, 183, 0.32);
+  border-radius: 999px;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
+.fb-coach-ai-loading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #b9d8ca;
+}
+
+.fb-coach-ai-text {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.55;
+  color: #fff3cf;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.fb-coach-ai-error {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #f1b0b0;
+}

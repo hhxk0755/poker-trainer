@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Card } from './Card.jsx';
 import { ReviewLayers } from './ReviewLayers.jsx';
+import { AiCoachCard } from './AiCoachCard.jsx';
 import { EV_NOTE } from '../game/reference.js';
 import { PRACTICE_FOCUS_TAGS, PRACTICE_TARGET_STREAK } from '../game/practice.js';
 import { withMoneyConversion } from '../game/money.js';
@@ -36,7 +37,14 @@ function tagDeltaTone(label, delta) {
   return (isNoTag ? !up : up) ? 'up' : 'down';
 }
 
-export function RoundReport({ report, onStartPractice, bbAmount }) {
+export function RoundReport({
+  report,
+  onStartPractice,
+  bbAmount,
+  coach,
+  coachEnabled,
+  onRequestCoach,
+}) {
   const { focus, reviewHands, goal, comparison } = report;
   const recommendedTag = focus.tag || null;
   const [selectedTag, setSelectedTag] = useState(recommendedTag || '');
@@ -62,6 +70,13 @@ export function RoundReport({ report, onStartPractice, bbAmount }) {
           {' · '}EV 为正 {report.evPositivePct}%（{report.evCount} 手）
         </div>
       </div>
+
+      <AiCoachCard
+        coach={coach}
+        coachEnabled={coachEnabled}
+        onRequest={onRequestCoach}
+        title="AI 教练 · 本轮盲评"
+      />
 
       <section className="round-card round-focus">
         <div className="fb-label">本轮重点 · 只改 1 个</div>
